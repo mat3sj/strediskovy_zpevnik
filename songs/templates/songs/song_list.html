@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Střediskový zpěvník</title>
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; margin: 2rem auto; max-width: 760px; padding: 0 1rem; color: #1a1a1a; }
+        h1 { margin-bottom: .25rem; }
+        .sub { color: #666; margin-top: 0; }
+        .toolbar { display: flex; gap: .75rem; align-items: center; margin: 1rem 0; flex-wrap: wrap; }
+        .btn { background: #c00014; color: #fff; border: 0; padding: .55rem 1rem; border-radius: 6px; font-size: 1rem; cursor: pointer; }
+        .btn:hover { background: #a0000f; }
+        .btn.secondary { background: #444; }
+        .btn.secondary:hover { background: #222; }
+        ul { list-style: none; padding: 0; margin: 0; border: 1px solid #e2e2e2; border-radius: 8px; overflow: hidden; }
+        li { display: flex; align-items: baseline; gap: .6rem; padding: .55rem .9rem; border-top: 1px solid #eee; }
+        li:first-child { border-top: 0; }
+        li:hover { background: #fafafa; }
+        label { cursor: pointer; }
+        .title { font-weight: 600; }
+        .author { color: #777; font-size: .9rem; }
+        .empty { color: #777; padding: 1rem; border: 1px dashed #ccc; border-radius: 8px; }
+        a { color: #c00014; }
+    </style>
+</head>
+<body>
+    <h1>Střediskový zpěvník</h1>
+    <p class="sub">Vyberte písně a vygenerujte PDF.</p>
+
+    {% if songs %}
+    <form method="post" action="{% url 'songs:generate_pdf' %}">
+        {% csrf_token %}
+        <div class="toolbar">
+            <button type="submit" class="btn">Generovat PDF</button>
+            <button type="button" class="btn secondary" onclick="toggleAll(this)">Vybrat vše</button>
+            <a href="/admin/songs/song/add/">+ Přidat píseň</a>
+            <a href="/admin/songs/song/">Spravovat písně</a>
+        </div>
+        <ul>
+            {% for song in songs %}
+            <li>
+                <input type="checkbox" name="songs" value="{{ song.pk }}" id="song{{ song.pk }}">
+                <label for="song{{ song.pk }}">
+                    <span class="title">{{ song.title }}</span>
+                    {% if song.author %}<span class="author">— {{ song.author }}</span>{% endif %}
+                </label>
+            </li>
+            {% endfor %}
+        </ul>
+    </form>
+    {% else %}
+    <p class="empty">Zatím tu nejsou žádné písně.
+        <a href="/admin/songs/song/add/">Přidejte první píseň</a>.</p>
+    {% endif %}
+
+    <script>
+        function toggleAll(btn) {
+            const boxes = document.querySelectorAll('input[name="songs"]');
+            const anyUnchecked = Array.from(boxes).some(b => !b.checked);
+            boxes.forEach(b => b.checked = anyUnchecked);
+            btn.textContent = anyUnchecked ? 'Zrušit výběr' : 'Vybrat vše';
+        }
+    </script>
+</body>
+</html>

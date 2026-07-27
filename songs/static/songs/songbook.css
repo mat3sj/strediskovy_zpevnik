@@ -1,0 +1,121 @@
+/* Print stylesheet for the generated songbook PDF (rendered by WeasyPrint). */
+
+@page {
+    size: A4;
+    margin: 12mm 12mm 14mm;
+}
+
+html {
+    font-family: "Latin Modern Roman", "Georgia", "Times New Roman", serif;
+    font-size: 10pt;
+    line-height: 1.15;
+    color: #000;
+}
+
+body {
+    margin: 0;
+}
+
+/* Two-column flow: fill the first column top-to-bottom, then the second. */
+.songs {
+    column-count: 2;
+    column-gap: 8mm;
+    column-fill: auto;
+}
+
+.song {
+    margin-bottom: 4mm;
+}
+
+/* --- Song header: gray number box, small-caps title, italic author ------- */
+.song-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 2mm;
+    break-after: avoid;
+    margin-bottom: 1.5mm;
+}
+
+.song-num {
+    background: #d9d9d9;
+    padding: 0 1.6mm;
+    font-weight: bold;
+    font-size: 1.15em;
+    line-height: 1.35;
+}
+
+.song-title {
+    display: block;
+    font-variant: small-caps;
+    font-weight: bold;
+    font-size: 1.55em;
+    letter-spacing: 0.02em;
+    line-height: 1.05;
+}
+
+.song-author {
+    display: block;
+    font-style: italic;
+    font-size: 0.9em;
+}
+
+/* --- Stanzas ------------------------------------------------------------- */
+.stanza {
+    margin: 0 0 2.6mm;
+    break-inside: avoid;
+}
+
+.stanza.verse {
+    padding-left: 1.6em;
+}
+
+/* Hang the verse number into the left padding. */
+.stanza.verse .line.first {
+    margin-left: -1.6em;
+}
+
+/* Choruses: vertical rule down the left edge, no verse number. */
+.stanza.chorus {
+    border-left: 1.2pt solid #333;
+    padding-left: 1.8mm;
+}
+
+.verse-num {
+    min-width: 1.4em;
+    margin-right: 0.2em;
+    font-weight: normal;
+}
+
+/* --- A single rendered line ---------------------------------------------- */
+/* Flex row: whitespace-only text nodes between segments are ignored, so the
+   segments butt directly together and the spacing comes only from the lyric
+   text itself (which is preserved with white-space: pre). */
+.line {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+}
+
+/* Each chord+lyric pair is a vertical stack, so its width is the wider of the
+   chord and the lyric fragment and a wide chord never overlaps the next one. */
+.seg {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+}
+
+.chord {
+    min-height: 1.15em;
+    padding-right: 0.35em;
+    font-weight: bold;
+    font-size: 0.85em;
+    line-height: 1.15;
+    color: #c00014;
+    white-space: pre;
+}
+
+.txt {
+    white-space: pre;
+    min-height: 1.15em;
+    line-height: 1.15;
+}

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="utf-8">
+    <title>Zpěvník</title>
+</head>
+<body>
+<div class="songs">
+    {% for entry in entries %}
+    <section class="song">
+        <div class="song-head">
+            <span class="song-num">{{ entry.number }}</span>
+            <span class="song-titles">
+                <span class="song-title">{{ entry.song.title }}</span>
+                {% if entry.song.author %}<span class="song-author">{{ entry.song.author }}</span>{% endif %}
+            </span>
+        </div>
+        {% for stanza in entry.parsed.stanzas %}
+        <div class="stanza {{ stanza.kind }}">
+            {% for line in stanza.lines %}
+            {% spaceless %}
+            <div class="line{% if forloop.first %} first{% endif %}">
+                {% if forloop.first and stanza.number %}<span class="verse-num">{{ stanza.number }}.</span>{% endif %}
+                {% for seg in line.segments %}<span class="seg">{% if line.has_chords %}<span class="chord">{{ seg.chord|default:"" }}</span>{% endif %}<span class="txt">{{ seg.text }}</span></span>{% endfor %}
+            </div>
+            {% endspaceless %}
+            {% endfor %}
+        </div>
+        {% endfor %}
+    </section>
+    {% endfor %}
+</div>
+</body>
+</html>

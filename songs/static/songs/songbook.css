@@ -141,12 +141,15 @@ body {
     break-inside: avoid;
 }
 
-.stanza.verse {
+/* Only a numbered verse is indented, so its number can hang into the padding
+   (below). A verse whose number is written inline in the lyrics has no number
+   to hang, so it stays flush-left and its lines don't start at ragged spots. */
+.stanza.verse.numbered {
     padding-left: 1.6em;
 }
 
 /* Hang the verse number into the left padding. */
-.stanza.verse .line.first {
+.stanza.verse.numbered .line.first {
     margin-left: -1.6em;
 }
 
@@ -170,19 +173,27 @@ body {
 /* --- A single rendered line ---------------------------------------------- */
 /* Flex row: whitespace-only text nodes between segments are ignored, so the
    segments butt directly together and the spacing comes only from the lyric
-   text itself (which is preserved with white-space: pre). */
+   text itself (which is preserved with white-space: pre-wrap).
+   flex-wrap: wrap keeps a too-long line inside its column by wrapping it onto a
+   second visual row (breaking between whole chord+lyric segments, so the chords
+   stay aligned over their syllables) instead of overflowing into the next
+   column. A wrapped row starts at the line's left edge. */
 .line {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: flex-end;
 }
 
 /* Each chord+lyric pair is a vertical stack, so its width is the wider of the
-   chord and the lyric fragment and a wide chord never overlaps the next one. */
+   chord and the lyric fragment and a wide chord never overlaps the next one.
+   min-width: 0 lets a segment shrink below its content width so a single very
+   long segment (e.g. a whole chord-less lyric line, which the parser emits as
+   one segment) can wrap internally instead of spilling past the column. */
 .seg {
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
+    min-width: 0;
 }
 
 .chord {
@@ -196,7 +207,12 @@ body {
 }
 
 .txt {
-    white-space: pre;
+    /* pre-wrap preserves the alignment spacing baked into the lyric text but,
+       unlike pre, still lets an over-long line wrap at its spaces so it stays
+       within the column. break-word additionally breaks a single word that is
+       itself wider than the column (a rare but otherwise-overflowing case). */
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
     min-height: 1.15em;
     line-height: 1.15;
 }

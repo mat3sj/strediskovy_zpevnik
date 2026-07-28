@@ -5,12 +5,13 @@ from django.shortcuts import get_object_or_404, render
 from django.template.loader import render_to_string
 from django.views.decorators.http import require_POST
 
-from .models import Song
+from .models import Song, title_sort_key
 
 
 def song_list(request):
     """Selection page: all songs with a checkbox each, posting to the PDF view."""
-    return render(request, "songs/song_list.html", {"songs": Song.objects.all()})
+    songs = sorted(Song.objects.all(), key=lambda s: title_sort_key(s.title))
+    return render(request, "songs/song_list.html", {"songs": songs})
 
 
 def song_detail(request, pk):
@@ -22,12 +23,9 @@ def song_detail(request, pk):
 
 @require_POST
 def generate_pdf(request):
-    """Render the selected songs to a PDF songbook, preserving selection order."""
+    """Render the selected songs to a PDF songbook, in alphabetical order."""
     ids = request.POST.getlist("songs")
-    songs = list(Song.objects.filter(pk__in=ids))
-    # Preserve the order in which checkboxes were submitted (document order).
-    order = {int(pk): i for i, pk in enumerate(ids) if pk.isdigit()}
-    songs.sort(key=lambda s: order.get(s.pk, 0))
+    songs = sorted(Song.objects.filter(pk__in=ids), key=lambda s: title_sort_key(s.title))
 
     if not songs:
         return HttpResponse(

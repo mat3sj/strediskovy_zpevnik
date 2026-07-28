@@ -5,7 +5,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from .models import Song
+from .models import Song, title_sort_key
 from .parser import align, is_chord_line, parse_song
 
 
@@ -39,6 +39,9 @@ class ChordLineDetectionTests(SimpleTestCase):
         self.assertTrue(is_chord_line("  A7                     D"))
         self.assertTrue(is_chord_line("Am Dm C E F H7 Emi Ami"))
         self.assertTrue(is_chord_line("C#m7 D/F# Gsus4 Bb"))
+        # Parenthetical alterations, e.g. the refrain line of "Husita".
+        self.assertTrue(is_chord_line("D Hmi Emi A7 D A7(-)"))
+        self.assertTrue(is_chord_line("C(add9) E7(b5) G(+)"))
 
     def test_rejects_lyric_lines(self):
         self.assertFalse(is_chord_line("Déšť ti, holka, smáčel vlasy,"))
@@ -90,6 +93,27 @@ class ParseSongTests(SimpleTestCase):
         stanzas = parse_song("1. První sloka\n2. Druhá sloka")["stanzas"]
         self.assertTrue(all(s["number"] is None for s in stanzas))
 
+    def test_lyric_lines_are_flushed_left(self):
+        # Leading spaces used only for monospace chord alignment are dropped so
+        # every line starts at the same place.
+        stanzas = parse_song("   Hmi        A\n   chudák, ten je dole,")["stanzas"]
+        segments = stanzas[0]["lines"][0]["segments"]
+        # The whitespace-only leader is gone, so the first chord (Hmi) now sits
+        # on the first syllable and the line starts flush-left.
+        self.assertFalse(segments[0]["text"].startswith(" "))
+        self.assertEqual(segments[0]["chord"], "Hmi")
+        self.assertEqual(segments[0]["text"], "chudák, ten")
+
+    def test_standalone_refrain_reference_is_kept(self):
+        # A lone "R:" (repeat-the-refrain marker) must survive as a labelled
+        # chorus even though it has no lyric lines of its own.
+        stanzas = parse_song("1. Sloka\n\nR:\n\n2. Sloka")["stanzas"]
+        kinds = [s["kind"] for s in stanzas]
+        self.assertIn("chorus", kinds)
+        ref = next(s for s in stanzas if s["kind"] == "chorus")
+        self.assertEqual(ref["lines"], [])
+        self.assertEqual(ref["label"], "R:")
+
 
 STYLE_B = """Am - F - C - G
 1.
@@ -139,6 +163,28 @@ class StandaloneMarkerTests(SimpleTestCase):
         verse1 = self.stanzas[1]
         first_text = verse1["lines"][0]["segments"][0]["text"]
         self.assertTrue(first_text.startswith("Na světě"))
+
+
+class TitleSortKeyTests(SimpleTestCase):
+    def test_diacritics_sort_by_base_letter(self):
+        # "Píseň" must come before "Postel" (í before o), unlike raw code-point
+        # order where 'o' (U+006F) sorts before 'í' (U+00ED).
+        titles = ["Postel", "Píseň", "Dátamtůja", "Ada"]
+        self.assertEqual(
+            sorted(titles, key=title_sort_key),
+            ["Ada", "Dátamtůja", "Píseň", "Postel"],
+        )
+
+    def test_case_insensitive(self):
+        self.assertEqual(sorted(["banán", "Ananas"], key=title_sort_key), ["Ananas", "banán"])
+
+
+class SongOrderingViewTests(TestCase):
+    def test_song_list_is_alphabetical(self):
+        for title in ["Postel", "Ada", "Píseň", "Čokoláda"]:
+            Song.objects.create(title=title, body="C\nla")
+        titles = [s.title for s in self.client.get(reverse("songs:song_list")).context["songs"]]
+        self.assertEqual(titles, ["Ada", "Čokoláda", "Píseň", "Postel"])
 
 
 class ViewTests(TestCase):

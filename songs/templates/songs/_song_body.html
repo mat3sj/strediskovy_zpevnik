@@ -13,7 +13,7 @@ so both show identical parsing/alignment.{% endcomment %}
             </span>
         </div>
         {% for stanza in entry.parsed.stanzas %}
-        <div class="stanza {{ stanza.kind }}">
+        <div class="stanza {{ stanza.kind }}{% if stanza.number %} numbered{% endif %}">
             {% for line in stanza.lines %}
             {% spaceless %}
             <div class="line{% if forloop.first %} first{% endif %}">
@@ -22,6 +22,8 @@ so both show identical parsing/alignment.{% endcomment %}
                 {% for seg in line.segments %}<span class="seg">{% if line.has_chords %}<span class="chord">{{ seg.chord|default:"" }}</span>{% endif %}<span class="txt">{{ seg.text }}</span></span>{% endfor %}
             </div>
             {% endspaceless %}
+            {% empty %}
+            {% if stanza.label %}<div class="line first"><span class="chorus-label">{{ stanza.label }}</span></div>{% endif %}
             {% endfor %}
         </div>
         {% endfor %}

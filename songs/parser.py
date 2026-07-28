@@ -57,13 +57,15 @@ import re
 
 # A single chord token. Czech notation: ``H`` == B, ``mi`` == minor (Emi, Ami).
 # Also accepts sharps/flats (C#, Bb, Cis, Es), qualities (m, maj, min, dim, aug,
-# sus, add), extension numbers (7, 9, sus4, add9) and a slash bass (D/F#).
+# sus, add), extension numbers (7, 9, sus4, add9), a parenthetical alteration
+# note (A7(-), C(add9), E7(b5)) and a slash bass (D/F#).
 CHORD_TOKEN = re.compile(
     r"^[A-H]"
     r"(#|b|is|es)?"
     r"(maj|min|mi|dim|aug|sus|add|m)?"
     r"\d*"
     r"(sus\d+|add\d+)?"
+    r"(\([-+#\w]*\))?"
     r"(/[A-H](#|b)?)?"
     r"$"
 )
@@ -130,6 +132,17 @@ def align(chord_line, lyric_line):
 
 
 def _line(segments):
+    # Flush the line left: strip the leading whitespace the source used only to
+    # align chords over syllables in a monospace editor (we now align them by
+    # column, so it is just noise that makes lines start at ragged positions)
+    # plus any trailing padding. Interior segment spacing is left untouched.
+    if segments:
+        segments[0]["text"] = segments[0]["text"].lstrip()
+        segments[-1]["text"] = segments[-1]["text"].rstrip()
+        # If stripping emptied the leading chord-less segment, drop it so it
+        # adds no width and the first chord sits exactly over its syllable.
+        if len(segments) > 1 and segments[0]["chord"] is None and not segments[0]["text"]:
+            segments = segments[1:]
     return {
         "has_chords": any(seg["chord"] for seg in segments),
         "segments": segments,
@@ -192,8 +205,9 @@ def _split_blocks(body):
         current.append(line)
     flush()
 
-    # Drop entirely empty blocks (e.g. a marker with no following lines).
-    return [(m, lines) for (m, lines) in blocks if lines]
+    # Keep every non-empty block, plus a bare chorus marker: a lone "R:" that
+    # references the refrain carries no lines of its own but must still show.
+    return [(m, lines) for (m, lines) in blocks if lines or (m and m[0] == "chorus")]
 
 
 def parse_song(body):

@@ -1,8 +1,24 @@
+import unicodedata
 from pathlib import Path
 
 from django.db import models
 
 from .parser import parse_song
+
+
+def title_sort_key(title):
+    """Case- and diacritic-insensitive key for Czech-friendly alphabetical order.
+
+    The database sorts titles by raw Unicode code point, which misplaces Czech
+    diacritics (e.g. it puts "Postel" before "Píseň" because 'o' < 'í'). Folding
+    each accent onto its base letter and casefolding sorts titles the way a
+    reader expects, so we order in Python with this key instead.
+    """
+    base = "".join(
+        c for c in unicodedata.normalize("NFKD", title) if not unicodedata.combining(c)
+    )
+    # Fall back to the full casefolded title so "a" and "á" keep a stable order.
+    return (base.casefold(), title.casefold())
 
 
 class Song(models.Model):

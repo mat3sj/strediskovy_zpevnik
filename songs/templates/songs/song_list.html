@@ -13,6 +13,7 @@
         .btn:hover { background: #a0000f; }
         .btn.secondary { background: #444; }
         .btn.secondary:hover { background: #222; }
+        .opt { display: inline-flex; align-items: center; gap: .35rem; color: #333; cursor: pointer; }
         ul { list-style: none; padding: 0; margin: 0; border: 1px solid #e2e2e2; border-radius: 8px; overflow: hidden; }
         li { display: flex; align-items: baseline; gap: .6rem; padding: .55rem .9rem; border-top: 1px solid #eee; }
         li:first-child { border-top: 0; }
@@ -20,6 +21,7 @@
         label { cursor: pointer; }
         .title { font-weight: 600; }
         .author { color: #777; font-size: .9rem; }
+        .preview { margin-left: auto; white-space: nowrap; font-size: .9rem; }
         .empty { color: #777; padding: 1rem; border: 1px dashed #ccc; border-radius: 8px; }
         a { color: #c00014; }
     </style>
@@ -34,6 +36,7 @@
         <div class="toolbar">
             <button type="submit" class="btn">Generovat PDF</button>
             <button type="button" class="btn secondary" onclick="toggleAll(this)">Vybrat vše</button>
+            <label class="opt"><input type="checkbox" name="toc" value="1"> Obsah (table of contents)</label>
             <a href="/admin/songs/song/add/">+ Přidat píseň</a>
             <a href="/admin/songs/song/">Spravovat písně</a>
         </div>
@@ -45,6 +48,7 @@
                     <span class="title">{{ song.title }}</span>
                     {% if song.author %}<span class="author">— {{ song.author }}</span>{% endif %}
                 </label>
+                <a class="preview" href="{% url 'songs:song_detail' song.pk %}">náhled →</a>
             </li>
             {% endfor %}
         </ul>

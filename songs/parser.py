@@ -1,17 +1,33 @@
-"""Parse the two-line "chords above lyrics" song format into aligned segments.
+"""Parse a song's raw text into structured, aligned stanzas for rendering.
 
-The input format (as pasted into a song's ``body``) alternates a *chord line* with
-the *lyric line* beneath it, where each chord is placed at the character column
-above the syllable it belongs to::
+Two input styles are supported and may even be mixed within one song.
+
+**Style A — chords above lyrics** (chords aligned by column over the syllable)::
 
     D                      G     Emi
     Déšť ti, holka, smáčel vlasy,
       A7                     D
     z tvých očí zbyl prázdný kruh,
 
-Blank lines separate stanzas. A stanza whose first text line starts with a refrain
-marker (``R:``, ``R1:``, ``Ref:``) is treated as a chorus; other stanzas are verses
-and get auto-numbered 1, 2, 3 …
+Blank lines separate stanzas; a stanza whose first text line starts with ``R:``
+(``R1:``, ``Ref:``) is a chorus, other stanzas are verses auto-numbered 1, 2, 3 …
+
+**Style B — section markers on their own line** (lyrics without inline chords, an
+optional chord-progression line at the top)::
+
+    Am - F - C - G
+    1.
+    Na světě je holek spousta,
+    ...
+    Ref1
+    So close your eyes, you can feel my heart,
+    ...
+    2.
+    ...
+
+Here a line that is *only* a marker starts a new stanza: ``1.``/``2.`` give a verse
+its number, ``Ref1``/``Ref2``/``R2`` mark a chorus (the label is kept for display).
+A leading line of chords separated by ``-``/``|`` is shown as a progression.
 
 The parser is pure Python (no Django import) so it can be unit-tested in isolation.
 It returns plain dicts/lists that Django templates can iterate directly.
@@ -22,10 +38,11 @@ Output shape::
         "stanzas": [
             {
                 "kind": "verse" | "chorus",
-                "number": int | None,          # verse number, None for choruses
+                "number": int | None,      # verse number, None otherwise
+                "label": str | None,        # chorus label to show (e.g. "Ref1")
                 "lines": [
-                    {                            # one rendered line
-                        "has_chords": bool,      # reserve a chord row above the text?
+                    {                        # one rendered line
+                        "has_chords": bool,  # reserve a chord row above the text?
                         "segments": [{"chord": str | None, "text": str}, ...],
                     },
                     ...
@@ -51,23 +68,39 @@ CHORD_TOKEN = re.compile(
     r"$"
 )
 
-# Refrain / chorus marker at the start of the first text line: R:, R1:, Ref:, Ref.:
+# Tokens allowed alongside chords on a chord line (e.g. a progression "Am - F - C").
+CHORD_SEPARATORS = {"-", "|"}
+
+# Inline chorus marker at the start of a text line: "R: ...", "R1: ...", "Ref: ...".
 REFRAIN = re.compile(r"^\s*(R\d*|Ref\.?|Refrén)\s*:", re.IGNORECASE)
 
-# A verse whose first text line already carries its own number, e.g. "1." or "2)".
+# Inline verse number at the start of a text line, e.g. "1. Dneska ...".
 LEADING_NUMBER = re.compile(r"^\s*\d+[.)]\s")
+
+# A line that is *only* a verse number: "1", "1.", "2)".
+STANDALONE_VERSE = re.compile(r"^\s*(\d+)[.)]?\s*$")
+
+# A line that is *only* a chorus marker: "R", "R2", "Ref", "Ref1", "R:", "Refrén".
+STANDALONE_CHORUS = re.compile(r"^\s*(?:R|Ref|Refrén)\s*\d*\s*[:.]?\s*$", re.IGNORECASE)
 
 
 def is_chord_line(line):
-    """True if *line* is non-empty and every whitespace-separated token is a chord."""
+    """True if *line* is non-empty and made only of chords (and ``-``/``|`` separators).
+
+    At least one real chord token is required, so a line of separators alone or a
+    plain lyric line is not mistaken for chords.
+    """
     tokens = line.split()
     if not tokens:
         return False
-    return all(CHORD_TOKEN.match(token) for token in tokens)
+    chords = [t for t in tokens if t not in CHORD_SEPARATORS]
+    if not chords:
+        return False
+    return all(CHORD_TOKEN.match(token) for token in chords)
 
 
 def _first_text_line(block):
-    """The first non-chord line in a stanza (the line carrying lyrics/markers)."""
+    """The first non-chord line in a block (the line carrying lyrics/markers)."""
     for line in block:
         if not is_chord_line(line):
             return line
@@ -104,7 +137,7 @@ def _line(segments):
 
 
 def _pair_lines(block):
-    """Turn a stanza's raw lines into a list of rendered-line dicts.
+    """Turn a block's raw lines into a list of rendered-line dicts.
 
     A chord line immediately followed by a lyric line is aligned into one output
     line. A lyric line with no chords above it becomes a single chord-less segment.
@@ -127,35 +160,76 @@ def _pair_lines(block):
     return lines
 
 
+def _split_blocks(body):
+    """Split the body into (marker, lines) blocks.
+
+    A block ends at a blank line or at the start of the next standalone marker.
+    ``marker`` is ``None``, ``("verse", n)`` or ``("chorus", label)``.
+    """
+    blocks = []
+    marker = None
+    current = []
+
+    def flush():
+        nonlocal marker, current
+        if current or marker is not None:
+            blocks.append((marker, current))
+        marker, current = None, []
+
+    for line in body.split("\n"):
+        if line.strip() == "":
+            flush()
+            continue
+        verse_match = STANDALONE_VERSE.match(line)
+        if verse_match:
+            flush()
+            marker = ("verse", int(verse_match.group(1)))
+            continue
+        if STANDALONE_CHORUS.match(line):
+            flush()
+            marker = ("chorus", line.strip())
+            continue
+        current.append(line)
+    flush()
+
+    # Drop entirely empty blocks (e.g. a marker with no following lines).
+    return [(m, lines) for (m, lines) in blocks if lines]
+
+
 def parse_song(body):
     """Parse a raw song ``body`` into the structured stanza representation."""
     body = body.replace("\r\n", "\n").replace("\r", "\n").expandtabs()
 
-    # Group non-blank lines into stanzas separated by blank line(s).
-    blocks = []
-    current = []
-    for line in body.split("\n"):
-        if line.strip() == "":
-            if current:
-                blocks.append(current)
-                current = []
-        else:
-            current.append(line)
-    if current:
-        blocks.append(current)
-
     stanzas = []
     verse_no = 0
-    for block in blocks:
-        head = _first_text_line(block)
+    for marker, block in _split_blocks(body):
         pieces = _pair_lines(block)
+
+        if marker and marker[0] == "chorus":
+            stanzas.append(
+                {"kind": "chorus", "number": None, "label": marker[1], "lines": pieces}
+            )
+            continue
+        if marker and marker[0] == "verse":
+            verse_no = marker[1]
+            stanzas.append(
+                {"kind": "verse", "number": verse_no, "label": None, "lines": pieces}
+            )
+            continue
+
+        # No standalone marker: fall back to inline detection on the first text line.
+        head = _first_text_line(block)
+        has_lyrics = any(not is_chord_line(line) for line in block)
         if REFRAIN.match(head):
-            stanzas.append({"kind": "chorus", "number": None, "lines": pieces})
+            stanzas.append({"kind": "chorus", "number": None, "label": None, "lines": pieces})
         elif LEADING_NUMBER.match(head):
             # Verse already numbered in the source text -> render verbatim.
-            stanzas.append({"kind": "verse", "number": None, "lines": pieces})
+            stanzas.append({"kind": "verse", "number": None, "label": None, "lines": pieces})
+        elif not has_lyrics:
+            # Chords-only block (e.g. a progression line): show it, don't number it.
+            stanzas.append({"kind": "verse", "number": None, "label": None, "lines": pieces})
         else:
             verse_no += 1
-            stanzas.append({"kind": "verse", "number": verse_no, "lines": pieces})
+            stanzas.append({"kind": "verse", "number": verse_no, "label": None, "lines": pieces})
 
     return {"stanzas": stanzas}

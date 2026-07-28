@@ -7,7 +7,8 @@
 
 html {
     font-family: "Latin Modern Roman", "Georgia", "Times New Roman", serif;
-    font-size: 10pt;
+    /* Base size; everything else is sized in `em`, so this scales the whole book. */
+    font-size: 12pt;
     line-height: 1.15;
     color: #000;
 }
@@ -23,8 +24,51 @@ body {
     column-fill: auto;
 }
 
+/* --- Table of contents (optional, single column, songs start on a new page) - */
+.toc {
+    break-after: page;
+}
+
+.toc-title {
+    font-variant: small-caps;
+    font-weight: bold;
+    font-size: 1.9em;
+    letter-spacing: 0.02em;
+    margin: 0 0 4mm;
+}
+
+.toc-entry {
+    display: flex;
+    align-items: baseline;
+    text-decoration: none;
+    color: #000;
+    margin: 0.6mm 0;
+}
+
+.toc-num {
+    min-width: 2.4em;
+}
+
+/* Dotted leader that grows to fill the space between title and page number. */
+.toc-fill {
+    flex: 1 1 auto;
+    margin: 0 0.4em;
+    border-bottom: 1px dotted #999;
+    transform: translateY(-0.25em);
+}
+
+/* Page number of the linked song, resolved by WeasyPrint after layout. */
+.toc-entry::after {
+    content: target-counter(attr(href), page);
+}
+
 .song {
     margin-bottom: 4mm;
+    /* Every song begins at the top of a (new) column. */
+    break-before: column;
+    /* Keep a song on a single page: it may span the two columns of one page,
+       but if it would cross a page boundary it starts fresh on the next page. */
+    break-inside: avoid-page;
 }
 
 /* --- Song header: gray number box, small-caps title, italic author ------- */
@@ -84,6 +128,11 @@ body {
     min-width: 1.4em;
     margin-right: 0.2em;
     font-weight: normal;
+}
+
+.chorus-label {
+    margin-right: 0.4em;
+    font-weight: bold;
 }
 
 /* --- A single rendered line ---------------------------------------------- */

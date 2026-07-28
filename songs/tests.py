@@ -79,6 +79,56 @@ class ParseSongTests(SimpleTestCase):
         self.assertTrue(all(s["number"] is None for s in stanzas))
 
 
+STYLE_B = """Am - F - C - G
+1.
+Na světě je holek spousta,
+tak řekni bože, kdo je všechny šoustá
+Ref1
+So close your eyes, you can feel my heart,
+you're my angel in the dark,
+2.
+Špatně se mi na tom světě dýchá,
+tak řekni bože, kdo je všechny píchá.
+Ref2
+So close your eyes, you can feel my heart,
+you're my angel in the dark,
+"""
+
+
+class StandaloneMarkerTests(SimpleTestCase):
+    def setUp(self):
+        self.stanzas = parse_song(STYLE_B)["stanzas"]
+
+    def test_progression_line_is_chords(self):
+        self.assertTrue(is_chord_line("Am - F - C - G"))
+        self.assertTrue(is_chord_line("| Am | F |"))
+
+    def test_block_layout(self):
+        # progression, verse 1, chorus, verse 2, chorus
+        self.assertEqual(
+            [s["kind"] for s in self.stanzas],
+            ["verse", "verse", "chorus", "verse", "chorus"],
+        )
+
+    def test_progression_is_not_numbered(self):
+        progression = self.stanzas[0]
+        self.assertIsNone(progression["number"])
+        self.assertTrue(progression["lines"][0]["has_chords"])
+
+    def test_standalone_verse_numbers(self):
+        verses = [s for s in self.stanzas if s["kind"] == "verse" and s["number"]]
+        self.assertEqual([v["number"] for v in verses], [1, 2])
+
+    def test_chorus_labels_kept(self):
+        choruses = [s for s in self.stanzas if s["kind"] == "chorus"]
+        self.assertEqual([c["label"] for c in choruses], ["Ref1", "Ref2"])
+
+    def test_marker_line_not_rendered_as_lyric(self):
+        verse1 = self.stanzas[1]
+        first_text = verse1["lines"][0]["segments"][0]["text"]
+        self.assertTrue(first_text.startswith("Na světě"))
+
+
 class ViewTests(TestCase):
     def setUp(self):
         self.song = Song.objects.create(title="Déšť", author="Wabi Ryvola", body=SAMPLE)
@@ -87,6 +137,17 @@ class ViewTests(TestCase):
         response = self.client.get(reverse("songs:song_list"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Déšť")
+
+    def test_song_detail_preview_renders(self):
+        response = self.client.get(reverse("songs:song_detail", args=[self.song.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Déšť")
+        # A plain-lyric line stays contiguous (chorded lines are split by chords).
+        self.assertContains(response, "Na kopečku v prachu cesty,")
+
+    def test_song_detail_404_for_missing(self):
+        response = self.client.get(reverse("songs:song_detail", args=[999999]))
+        self.assertEqual(response.status_code, 404)
 
     def test_generate_pdf_returns_pdf(self):
         response = self.client.post(
@@ -99,3 +160,11 @@ class ViewTests(TestCase):
     def test_generate_pdf_without_selection_is_rejected(self):
         response = self.client.post(reverse("songs:generate_pdf"), {})
         self.assertEqual(response.status_code, 400)
+
+    def test_generate_pdf_with_toc(self):
+        response = self.client.post(
+            reverse("songs:generate_pdf"), {"songs": [str(self.song.pk)], "toc": "1"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertTrue(response.content.startswith(b"%PDF"))

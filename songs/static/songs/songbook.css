@@ -71,6 +71,38 @@ body {
     break-inside: avoid-page;
 }
 
+/* A song with an image fills a whole column: text at the top, image below
+   stretching to the bottom. Height = A4 (297mm) minus the 12mm top + 14mm
+   bottom @page margins = one full column. */
+.song.has-image {
+    display: flex;
+    flex-direction: column;
+    height: 270mm;
+    /* Keep the whole song+image together in a single column (must not split
+       across the column boundary, which flex fragmentation would otherwise do). */
+    break-inside: avoid;
+    margin-bottom: 0;
+}
+
+.song.has-image .song-content {
+    flex: 0 0 auto;
+}
+
+.song-image {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-top: 3mm;
+}
+
+.song-image img {
+    width: 100%;
+    height: 100%;
+    /* Scale as large as possible in the leftover space without cropping or
+       distorting, centered. */
+    object-fit: contain;
+    object-position: center;
+}
+
 /* --- Song header: gray number box, small-caps title, italic author ------- */
 .song-head {
     display: flex;

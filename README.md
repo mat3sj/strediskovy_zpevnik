@@ -31,7 +31,9 @@ python manage.py runserver
 
 - **Add / edit songs:** <http://127.0.0.1:8000/admin/> → *Písně*. Paste the song
   with a chord line above each lyric line (see the format below). The text box uses
-  a monospace font so the column alignment stays visible.
+  a monospace font so the column alignment stays visible. Optionally attach an
+  **image** — it fills the rest of the column beneath the song in the PDF (scaled to
+  fit without cropping). Uploads go to `media/` (git-ignored).
 - **Preview a song:** on the list page click **náhled →** (or open `/song/<id>/`) to
   see exactly how the song is parsed — check that the chords land over the right
   syllables before exporting. The preview uses the same rendering as the PDF.

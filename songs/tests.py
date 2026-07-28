@@ -1,8 +1,20 @@
-from django.test import SimpleTestCase, TestCase
+import io
+import tempfile
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from .models import Song
 from .parser import align, is_chord_line, parse_song
+
+
+def _tiny_image():
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (6, 4), (200, 210, 220)).save(buf, "PNG")
+    return SimpleUploadedFile("pic.png", buf.getvalue(), content_type="image/png")
 
 # The example the user supplied (first two stanzas + refrain), with trailing
 # spaces preserved as in a real paste.
@@ -168,3 +180,18 @@ class ViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "application/pdf")
         self.assertTrue(response.content.startswith(b"%PDF"))
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class SongImageTests(TestCase):
+    def test_pdf_generates_with_song_image(self):
+        song = Song.objects.create(title="S obrázkem", body="C\nla la", image=_tiny_image())
+        response = self.client.post(reverse("songs:generate_pdf"), {"songs": [str(song.pk)]})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.content.startswith(b"%PDF"))
+
+    def test_preview_marks_song_as_having_image(self):
+        song = Song.objects.create(title="S obrázkem", body="C\nla la", image=_tiny_image())
+        response = self.client.get(reverse("songs:song_detail", args=[song.pk]))
+        self.assertContains(response, "has-image")
+        self.assertContains(response, song.image.url)

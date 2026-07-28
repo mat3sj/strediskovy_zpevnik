@@ -17,7 +17,7 @@ def song_detail(request, pk):
     """On-screen preview of one parsed song, to review alignment before export."""
     song = get_object_or_404(Song, pk=pk)
     entry = {"number": None, "song": song, "parsed": song.parsed()}
-    return render(request, "songs/song_detail.html", {"song": song, "entry": entry})
+    return render(request, "songs/song_detail.html", {"song": song, "entry": entry, "pdf": False})
 
 
 @require_POST
@@ -40,7 +40,7 @@ def generate_pdf(request):
     entries = [{"number": i + 1, "song": s, "parsed": s.parsed()} for i, s in enumerate(songs)]
     html = render_to_string(
         "songs/songbook_pdf.html",
-        {"entries": entries, "include_toc": include_toc},
+        {"entries": entries, "include_toc": include_toc, "pdf": True},
         request=request,
     )
 

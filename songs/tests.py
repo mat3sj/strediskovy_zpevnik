@@ -297,6 +297,41 @@ class SongAddViewTests(TestCase):
         self.assertContains(response, "pisnicky-akordy.cz")
 
 
+class SongbookLayoutTests(SimpleTestCase):
+    """A song tall enough to spill into the second column must stay on one page."""
+
+    def _entry(self, number, nstanzas):
+        body = "\n\n".join(f"{i + 1}. Radek sloky {i + 1}\n   druhy radek dole" for i in range(nstanzas))
+        return {
+            "number": number,
+            "song": {"title": f"Song {number}", "author": "", "image": None},
+            "parsed": parse_song(body),
+        }
+
+    def _stylesheet(self):
+        import weasyprint
+        from django.contrib.staticfiles import finders
+
+        return weasyprint.CSS(filename=finders.find("songs/songbook.css"))
+
+    def test_spacer_inserted_before_two_column_song_in_right_column(self):
+        from songs.views import _layout_with_spacers
+
+        # A short song fills column 1; the long song (clearly > 1 column) would
+        # otherwise start in column 2 and straddle the page — a spacer prevents that.
+        entries = [self._entry(1, 1), self._entry(2, 30)]
+        flow = _layout_with_spacers(entries, self._stylesheet())
+        kinds = ["spacer" if item.get("spacer") else item["number"] for item in flow]
+        self.assertEqual(kinds, [1, "spacer", 2])
+
+    def test_short_songs_get_no_spacers(self):
+        from songs.views import _layout_with_spacers
+
+        entries = [self._entry(i, 2) for i in range(1, 5)]
+        flow = _layout_with_spacers(entries, self._stylesheet())
+        self.assertFalse(any(item.get("spacer") for item in flow))
+
+
 class ViewTests(TestCase):
     def setUp(self):
         self.song = Song.objects.create(title="Déšť", author="Wabi Ryvola", body=SAMPLE)

@@ -1,3 +1,5 @@
+import math
+
 import weasyprint
 from django.contrib.staticfiles import finders
 from django.http import HttpResponse
@@ -9,6 +11,65 @@ from .forms import SongForm
 from .importer import SongImportError, fetch_song
 from .models import Song, title_sort_key
 from .parser import parse_song
+
+# Height of one A4 column's content area in CSS px (96 dpi): the page height minus
+# the top and bottom @page margins declared in songbook.css.
+_COLUMN_HEIGHT_PX = (297 - 12 - 14) * 96 / 25.4
+
+
+def _iter_boxes(box):
+    for child in getattr(box, "children", []) or []:
+        yield child
+        yield from _iter_boxes(child)
+
+
+def _measure_song_columns(entries, stylesheet):
+    """How many columns tall each song renders (1, 2, 3, …).
+
+    Each song is laid out alone on a very tall single column at the real column
+    width, so its natural height reveals whether it needs to spill into a second
+    column. Returns a list parallel to *entries*.
+    """
+    html = render_to_string(
+        "songs/songbook_pdf.html", {"entries": entries, "include_toc": False, "pdf": True}
+    )
+    measure = weasyprint.CSS(string=(
+        "@page { size: 89mm 20000mm; margin: 0 }"
+        ".songs { column-count: 1 !important }"
+        ".song { break-before: page !important; break-inside: avoid !important; margin: 0 !important }"
+    ))
+    doc = weasyprint.HTML(string=html).render(stylesheets=[stylesheet, measure])
+    heights = [
+        box.height
+        for page in doc.pages
+        for box in _iter_boxes(page._page_box)
+        if getattr(box, "element_tag", None) == "section"
+    ]
+    if len(heights) != len(entries):  # unexpected fragmentation — don't guess
+        return [1] * len(entries)
+    return [max(1, math.ceil(h / _COLUMN_HEIGHT_PX)) for h in heights]
+
+
+def _layout_with_spacers(entries, stylesheet):
+    """Insert empty column-filler sections so a song that spans two columns begins
+    at the top of a page (column 1), keeping it whole on one page.
+
+    Songs flow one-per-column (``break-before: column``). A two-column song that
+    would start in the right-hand column spills onto the next page; dropping an
+    empty spacer into that right-hand column instead bumps the song to the next
+    page's left column, where both its columns sit on the same page.
+    """
+    if len(entries) <= 1:
+        return entries
+    columns = _measure_song_columns(entries, stylesheet)
+    flow, col = [], 0
+    for entry, needed in zip(entries, columns):
+        if needed == 2 and col % 2 == 1:
+            flow.append({"spacer": True})
+            col += 1
+        flow.append(entry)
+        col += needed
+    return flow
 
 
 def song_list(request):
@@ -103,17 +164,21 @@ def generate_pdf(request):
 
     include_toc = bool(request.POST.get("toc"))
 
-    # Number the songs sequentially in the book.
+    # Load the print stylesheet straight from disk so WeasyPrint doesn't have to
+    # fetch it back over HTTP from this (single-threaded) dev server.
+    stylesheet = weasyprint.CSS(filename=finders.find("songs/songbook.css"))
+
+    # Number the songs sequentially in the book, then insert spacers so a song
+    # that spans two columns stays whole on one page.
     entries = [{"number": i + 1, "song": s, "parsed": s.parsed()} for i, s in enumerate(songs)]
+    flow = _layout_with_spacers(entries, stylesheet)
     html = render_to_string(
         "songs/songbook_pdf.html",
-        {"entries": entries, "include_toc": include_toc, "pdf": True},
+        {"entries": flow, "include_toc": include_toc, "pdf": True},
         request=request,
     )
 
-    # Load the print stylesheet straight from disk so WeasyPrint doesn't have to
-    # fetch it back over HTTP from this (single-threaded) dev server.
-    stylesheets = [weasyprint.CSS(filename=finders.find("songs/songbook.css"))]
+    stylesheets = [stylesheet]
     if include_toc:
         # Show a footer page number on every page so the TOC references are usable.
         stylesheets.append(

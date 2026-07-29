@@ -71,6 +71,13 @@ body {
     break-inside: avoid-page;
 }
 
+/* An empty column-filler the view drops in before a two-column song so the song
+   starts in the left column of a page and never straddles a page boundary. It
+   consumes its column (via break-before: column above) but shows nothing. */
+.song.spacer {
+    margin: 0;
+}
+
 /* A song with an image fills a whole column: text at the top, image below
    stretching to the bottom. Height = A4 (297mm) minus the 12mm top + 14mm
    bottom @page margins = one full column. */

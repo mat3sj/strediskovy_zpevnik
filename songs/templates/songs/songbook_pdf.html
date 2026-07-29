@@ -8,17 +8,17 @@
 {% if include_toc %}
 <nav class="toc">
     <h1 class="toc-title">Obsah</h1>
-    {% for entry in entries %}
+    {% for entry in entries %}{% if not entry.spacer %}
     <a class="toc-entry" href="#song-{{ entry.number }}">
         <span class="toc-num">{{ entry.number }}.</span>
         <span class="toc-name">{{ entry.song.title }}</span>
         <span class="toc-fill"></span>
     </a>
-    {% endfor %}
+    {% endif %}{% endfor %}
 </nav>
 {% endif %}
 <div class="songs">
-    {% for entry in entries %}{% include "songs/_song_body.html" %}{% endfor %}
+    {% for entry in entries %}{% if entry.spacer %}<section class="song spacer" aria-hidden="true"></section>{% else %}{% include "songs/_song_body.html" %}{% endif %}{% endfor %}
 </div>
 </body>
 </html>

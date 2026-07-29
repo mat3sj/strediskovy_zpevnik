@@ -6,6 +6,7 @@ app_name = "songs"
 
 urlpatterns = [
     path("", views.song_list, name="song_list"),
+    path("pridat/", views.song_add, name="song_add"),
     path("song/<int:pk>/", views.song_detail, name="song_detail"),
     path("pdf/", views.generate_pdf, name="generate_pdf"),
 ]

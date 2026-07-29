@@ -37,7 +37,7 @@
             <button type="submit" class="btn">Generovat PDF</button>
             <button type="button" class="btn secondary" onclick="toggleAll(this)">Vybrat vše</button>
             <label class="opt"><input type="checkbox" name="toc" value="1"> Obsah (table of contents)</label>
-            <a href="/admin/songs/song/add/">+ Přidat píseň</a>
+            <a href="{% url 'songs:song_add' %}">+ Přidat píseň</a>
             <a href="/admin/songs/song/">Spravovat písně</a>
         </div>
         <ul>
@@ -55,7 +55,7 @@
     </form>
     {% else %}
     <p class="empty">Zatím tu nejsou žádné písně.
-        <a href="/admin/songs/song/add/">Přidejte první píseň</a>.</p>
+        <a href="{% url 'songs:song_add' %}">Přidejte první píseň</a>.</p>
     {% endif %}
 
     <script>

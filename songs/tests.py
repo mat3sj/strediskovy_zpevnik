@@ -1,12 +1,18 @@
 import io
 import tempfile
+from pathlib import Path
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
+from .importer import SongImportError, fetch_song, parse_song_page
 from .models import Song, title_sort_key
 from .parser import align, is_chord_line, parse_song
+
+SAMPLE_PAGE = (Path(__file__).parent / "tests_data" / "pisnicky_akordy_sample.html").read_text(
+    encoding="utf-8"
+)
 
 
 def _tiny_image():
@@ -185,6 +191,110 @@ class SongOrderingViewTests(TestCase):
             Song.objects.create(title=title, body="C\nla")
         titles = [s.title for s in self.client.get(reverse("songs:song_list")).context["songs"]]
         self.assertEqual(titles, ["Ada", "Čokoláda", "Píseň", "Postel"])
+
+
+class ImporterTests(SimpleTestCase):
+    def setUp(self):
+        self.data = parse_song_page(SAMPLE_PAGE)
+
+    def test_title_and_author_extracted(self):
+        self.assertEqual(self.data["title"], "Mám jizvu na rtu")
+        self.assertEqual(self.data["author"], "Jaromír Nohavica")
+
+    def test_body_is_chords_above_lyrics(self):
+        lines = self.data["body"].splitlines()
+        # A chord line (recognised by the parser) sits directly above its lyric.
+        i = lines.index("1. Jsem příliš starý na to abych věřil v revoluci,")
+        self.assertTrue(is_chord_line(lines[i - 1]))
+        self.assertIn("C", lines[i - 1])
+
+    def test_body_parses_into_stanzas(self):
+        stanzas = parse_song(self.data["body"])["stanzas"]
+        self.assertGreater(len(stanzas), 1)
+
+    def test_missing_songtext_raises(self):
+        with self.assertRaises(SongImportError):
+            parse_song_page("<html><body>no song here</body></html>")
+
+    def test_fetch_rejects_foreign_host(self):
+        # Host allow-list must reject other sites without any network call.
+        with self.assertRaises(SongImportError):
+            fetch_song("https://example.com/some/song")
+
+    def test_timeout_fails_fast_without_curl_retry(self):
+        # A tarpit (connect OK, no response) must fail fast, not also stall curl.
+        from unittest import mock
+
+        import songs.importer as imp
+
+        with mock.patch.object(imp, "_download_urllib", side_effect=TimeoutError("read timed out")), \
+                mock.patch.object(imp, "_download_curl") as curl:
+            with self.assertRaises(SongImportError) as ctx:
+                imp.fetch_song("https://pisnicky-akordy.cz/x/y")
+        curl.assert_not_called()
+        self.assertIn("blokuje", str(ctx.exception))
+
+
+class SongAddViewTests(TestCase):
+    def test_get_renders_empty_form(self):
+        response = self.client.get(reverse("songs:song_add"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Import z pisnicky-akordy.cz")
+
+    def test_preview_action_shows_parsed_body_without_saving(self):
+        response = self.client.post(
+            reverse("songs:song_add"),
+            {"action": "preview", "title": "Test", "author": "", "body": "C\nla la la"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "la la la")
+        self.assertEqual(Song.objects.count(), 0)
+
+    def test_save_creates_song_and_redirects_to_detail(self):
+        response = self.client.post(
+            reverse("songs:song_add"),
+            {"action": "save", "title": "Nová", "author": "X", "body": "C\nText"},
+        )
+        song = Song.objects.get(title="Nová")
+        self.assertRedirects(response, reverse("songs:song_detail", args=[song.pk]))
+
+    def test_save_with_blank_title_is_rejected(self):
+        response = self.client.post(
+            reverse("songs:song_add"), {"action": "save", "title": "", "body": "C\nText"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Song.objects.count(), 0)
+
+    def test_page_has_two_independent_forms(self):
+        # The import form must be separate so its Načíst button is never blocked by
+        # the (empty) required title/body of the song form.
+        html = self.client.get(reverse("songs:song_add")).content.decode()
+        self.assertEqual(html.count("<form"), 2)
+
+    def test_import_action_fills_form_and_does_not_validate(self):
+        # Načíst posts only the URL (no title/body). It must fill the fields and
+        # never report the empty song fields as errors, nor save anything.
+        from unittest import mock
+
+        import songs.views as views_module
+
+        fake = {"title": "Mám jizvu na rtu", "author": "Jaromír Nohavica", "body": "C\n1. Text"}
+        with mock.patch.object(views_module, "fetch_song", return_value=fake):
+            response = self.client.post(
+                reverse("songs:song_add"),
+                {"action": "import", "url": "https://pisnicky-akordy.cz/x/y"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'value="Mám jizvu na rtu"')
+        self.assertNotContains(response, 'class="errors"')  # no field errors rendered
+        self.assertEqual(Song.objects.count(), 0)
+
+    def test_failed_import_shows_error(self):
+        response = self.client.post(
+            reverse("songs:song_add"), {"action": "import", "url": "https://example.com/x"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "pisnicky-akordy.cz")
 
 
 class ViewTests(TestCase):

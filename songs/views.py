@@ -1,17 +1,86 @@
 import weasyprint
 from django.contrib.staticfiles import finders
 from django.http import HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.views.decorators.http import require_POST
 
+from .forms import SongForm
+from .importer import SongImportError, fetch_song
 from .models import Song, title_sort_key
+from .parser import parse_song
 
 
 def song_list(request):
     """Selection page: all songs with a checkbox each, posting to the PDF view."""
     songs = sorted(Song.objects.all(), key=lambda s: title_sort_key(s.title))
     return render(request, "songs/song_list.html", {"songs": songs})
+
+
+def _field_value(form, name):
+    """Current value of a form field whether the form is bound or prefilled."""
+    if form.is_bound:
+        return form.data.get(name, "")
+    return form.initial.get(name, "") or ""
+
+
+def song_add(request):
+    """Add a song: import it from a pisnicky-akordy.cz URL, then review and save.
+
+    The page has two independent forms posting here, told apart by the ``action``
+    button: the import form's ``import`` fetches a URL and pre-fills the fields;
+    the song form's ``save`` validates and creates the song, and ``preview``
+    re-renders the parsed body without saving. Keeping import in its own form means
+    the browser never blocks "Načíst" over the (empty) required song fields.
+    """
+    form = SongForm()
+    import_url = ""
+    import_error = ""
+    imported = False
+
+    if request.method == "POST":
+        action = request.POST.get("action", "save")
+        import_url = request.POST.get("url", "").strip()
+        typed = {k: request.POST.get(k, "") for k in ("title", "author", "body")}
+
+        if action == "import":
+            if not import_url:
+                import_error = "Vložte odkaz na píseň z pisnicky-akordy.cz."
+            else:
+                try:
+                    form = SongForm(initial=fetch_song(import_url))
+                    imported = True
+                except SongImportError as exc:
+                    import_error = str(exc)
+        elif action == "save":
+            form = SongForm(request.POST, request.FILES)
+            if form.is_valid():
+                return redirect("songs:song_detail", pk=form.save().pk)
+        else:  # "preview" — keep typed values without validating
+            form = SongForm(initial=typed)
+
+    # Build a live preview of the parsed body (no DB write) using the shared partial.
+    body = _field_value(form, "body")
+    preview = None
+    if body.strip():
+        preview_song = {
+            "title": _field_value(form, "title") or "Náhled",
+            "author": _field_value(form, "author"),
+            "image": None,
+        }
+        preview = {"number": None, "song": preview_song, "parsed": parse_song(body)}
+
+    return render(
+        request,
+        "songs/song_form.html",
+        {
+            "form": form,
+            "preview": preview,
+            "import_url": import_url,
+            "import_error": import_error,
+            "imported": imported,
+        },
+    )
 
 
 def song_detail(request, pk):

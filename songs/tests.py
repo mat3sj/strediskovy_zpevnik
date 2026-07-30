@@ -6,13 +6,15 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from .importer import SongImportError, fetch_song, parse_song_page
+from .importer import SongImportError, fetch_song
+from .importer.kytario import KytarioSource
+from .importer.pisnicky import PisnickyAkordySource
 from .models import Song, title_sort_key
 from .parser import align, is_chord_line, parse_song
 
-SAMPLE_PAGE = (Path(__file__).parent / "tests_data" / "pisnicky_akordy_sample.html").read_text(
-    encoding="utf-8"
-)
+_DATA = Path(__file__).parent / "tests_data"
+SAMPLE_PAGE = (_DATA / "pisnicky_akordy_sample.html").read_text(encoding="utf-8")
+KYTARIO_PAGE = (_DATA / "kytario_sample.html").read_text(encoding="utf-8")
 
 
 def _tiny_image():
@@ -195,7 +197,7 @@ class SongOrderingViewTests(TestCase):
 
 class ImporterTests(SimpleTestCase):
     def setUp(self):
-        self.data = parse_song_page(SAMPLE_PAGE)
+        self.data = PisnickyAkordySource().parse(SAMPLE_PAGE)
 
     def test_title_and_author_extracted(self):
         self.assertEqual(self.data["title"], "Mám jizvu na rtu")
@@ -214,7 +216,7 @@ class ImporterTests(SimpleTestCase):
 
     def test_missing_songtext_raises(self):
         with self.assertRaises(SongImportError):
-            parse_song_page("<html><body>no song here</body></html>")
+            PisnickyAkordySource().parse("<html><body>no song here</body></html>")
 
     def test_fetch_rejects_foreign_host(self):
         # Host allow-list must reject other sites without any network call.
@@ -227,12 +229,50 @@ class ImporterTests(SimpleTestCase):
 
         import songs.importer as imp
 
-        with mock.patch.object(imp, "_download_urllib", side_effect=TimeoutError("read timed out")), \
-                mock.patch.object(imp, "_download_curl") as curl:
+        with mock.patch.object(imp, "_download_with_urllib", side_effect=TimeoutError("read timed out")), \
+                mock.patch.object(imp, "_download_with_curl") as curl:
             with self.assertRaises(SongImportError) as ctx:
                 imp.fetch_song("https://pisnicky-akordy.cz/x/y")
         curl.assert_not_called()
         self.assertIn("blokuje", str(ctx.exception))
+
+    def test_fetch_dispatches_to_kytario_parser(self):
+        # A kytario URL must be parsed by the kytario parser, not the pisnicky one.
+        from unittest import mock
+
+        import songs.importer as imp
+
+        with mock.patch.object(imp, "_download_with_urllib", return_value=KYTARIO_PAGE):
+            data = imp.fetch_song("https://kytario.com/song/burtik-v-srdci-luftaci-5212")
+        self.assertEqual(data["title"], "Buřtík v srdci")
+
+
+class KytarioImporterTests(SimpleTestCase):
+    def setUp(self):
+        self.data = KytarioSource().parse(KYTARIO_PAGE)
+
+    def test_title_and_author_from_json_ld(self):
+        self.assertEqual(self.data["title"], "Buřtík v srdci")
+        self.assertEqual(self.data["author"], "Lufťáci")
+
+    def test_chords_are_reconstructed_above_lyrics(self):
+        lines = self.data["body"].splitlines()
+        i = lines.index("Kam tenhle svět pádí, kde staví tenhle vlak?")
+        chord_line = lines[i - 1]
+        self.assertTrue(is_chord_line(chord_line))
+        # First chord sits at the start; a later chord lands over a later syllable.
+        self.assertTrue(chord_line.startswith("Am"))
+        self.assertIn("Dm", chord_line)
+
+    def test_body_parses_into_verses_and_a_chorus(self):
+        stanzas = parse_song(self.data["body"])["stanzas"]
+        kinds = {s["kind"] for s in stanzas}
+        self.assertIn("verse", kinds)
+        self.assertIn("chorus", kinds)
+
+    def test_missing_content_raises(self):
+        with self.assertRaises(SongImportError):
+            KytarioSource().parse("<html><body>nothing here</body></html>")
 
 
 class SongAddViewTests(TestCase):

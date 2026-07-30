@@ -21,7 +21,7 @@
         label { cursor: pointer; }
         .title { font-weight: 600; }
         .author { color: #777; font-size: .9rem; }
-        .preview { margin-left: auto; white-space: nowrap; font-size: .9rem; }
+        .row-actions { margin-left: auto; display: inline-flex; gap: .8rem; white-space: nowrap; font-size: .9rem; }
         .empty { color: #777; padding: 1rem; border: 1px dashed #ccc; border-radius: 8px; }
         a { color: #c00014; }
     </style>
@@ -48,7 +48,10 @@
                     <span class="title">{{ song.title }}</span>
                     {% if song.author %}<span class="author">— {{ song.author }}</span>{% endif %}
                 </label>
-                <a class="preview" href="{% url 'songs:song_detail' song.pk %}">náhled →</a>
+                <span class="row-actions">
+                    <a href="{% url 'songs:song_edit' song.pk %}">upravit</a>
+                    <a href="{% url 'songs:song_detail' song.pk %}">náhled →</a>
+                </span>
             </li>
             {% endfor %}
         </ul>

@@ -32,7 +32,7 @@
 <body>
     <div class="topbar">
         <a href="{% url 'songs:song_list' %}">← Zpět na seznam</a>
-        <a href="/admin/songs/song/{{ song.pk }}/change/">Upravit</a>
+        <a href="{% url 'songs:song_edit' song.pk %}">Upravit</a>
         <form method="post" action="{% url 'songs:generate_pdf' %}" class="spacer">
             {% csrf_token %}
             <input type="hidden" name="songs" value="{{ song.pk }}">

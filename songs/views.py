@@ -85,16 +85,21 @@ def _field_value(form, name):
     return form.initial.get(name, "") or ""
 
 
-def song_add(request):
-    """Add a song: import it from a pisnicky-akordy.cz URL, then review and save.
+def song_form(request, pk=None):
+    """Add a new song, or edit an existing one when *pk* is given.
 
-    The page has two independent forms posting here, told apart by the ``action``
-    button: the import form's ``import`` fetches a URL and pre-fills the fields;
-    the song form's ``save`` validates and creates the song, and ``preview``
-    re-renders the parsed body without saving. Keeping import in its own form means
-    the browser never blocks "Načíst" over the (empty) required song fields.
+    The same page (with its live preview) does both: with no ``pk`` it creates a
+    song, with a ``pk`` it edits that one. Two independent forms post here, told
+    apart by the ``action`` button: the import form's ``import`` fetches a URL and
+    pre-fills the fields; the song form's ``save`` validates and writes the song,
+    and ``preview`` re-renders the parsed body without saving. Keeping import in
+    its own form means the browser never blocks "Načíst" over the (empty) required
+    song fields.
     """
-    form = SongForm()
+    song = get_object_or_404(Song, pk=pk) if pk is not None else None
+    # An unbound form seeded from the instance (empty when adding) — this also
+    # pre-fills the fields for editing and drives the initial preview.
+    form = SongForm(instance=song)
     import_url = ""
     import_error = ""
     imported = False
@@ -106,19 +111,19 @@ def song_add(request):
 
         if action == "import":
             if not import_url:
-                import_error = "Vložte odkaz na píseň z pisnicky-akordy.cz."
+                import_error = "Vložte odkaz na píseň z pisnicky-akordy.cz nebo kytario.com."
             else:
                 try:
-                    form = SongForm(initial=fetch_song(import_url))
+                    form = SongForm(initial=fetch_song(import_url), instance=song)
                     imported = True
                 except SongImportError as exc:
                     import_error = str(exc)
         elif action == "save":
-            form = SongForm(request.POST, request.FILES)
+            form = SongForm(request.POST, request.FILES, instance=song)
             if form.is_valid():
                 return redirect("songs:song_detail", pk=form.save().pk)
         else:  # "preview" — keep typed values without validating
-            form = SongForm(initial=typed)
+            form = SongForm(initial=typed, instance=song)
 
     # Build a live preview of the parsed body (no DB write) using the shared partial.
     body = _field_value(form, "body")
@@ -127,7 +132,7 @@ def song_add(request):
         preview_song = {
             "title": _field_value(form, "title") or "Náhled",
             "author": _field_value(form, "author"),
-            "image": None,
+            "image": song.image if song and song.image else None,
         }
         preview = {"number": None, "song": preview_song, "parsed": parse_song(body)}
 
@@ -136,6 +141,7 @@ def song_add(request):
         "songs/song_form.html",
         {
             "form": form,
+            "song": song,
             "preview": preview,
             "import_url": import_url,
             "import_error": import_error,

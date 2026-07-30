@@ -276,10 +276,11 @@ class KytarioImporterTests(SimpleTestCase):
 
 
 class SongAddViewTests(TestCase):
-    def test_get_renders_empty_form(self):
+    def test_get_renders_empty_add_form(self):
         response = self.client.get(reverse("songs:song_add"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Import z pisnicky-akordy.cz")
+        self.assertContains(response, "Přidat píseň")
+        self.assertContains(response, "Načíst z webu")
 
     def test_preview_action_shows_parsed_body_without_saving(self):
         response = self.client.post(
@@ -328,6 +329,47 @@ class SongAddViewTests(TestCase):
         self.assertContains(response, 'value="Mám jizvu na rtu"')
         self.assertNotContains(response, 'class="errors"')  # no field errors rendered
         self.assertEqual(Song.objects.count(), 0)
+
+
+class SongEditViewTests(TestCase):
+    def setUp(self):
+        self.song = Song.objects.create(
+            title="Původní", author="Autor", body="C\nPůvodní text"
+        )
+
+    def test_edit_get_prefills_existing_song(self):
+        response = self.client.get(reverse("songs:song_edit", args=[self.song.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Upravit píseň")
+        self.assertContains(response, 'value="Původní"')      # title pre-filled
+        self.assertContains(response, "Původní text")          # body pre-filled + previewed
+
+    def test_edit_save_updates_song_without_creating_a_new_one(self):
+        response = self.client.post(
+            reverse("songs:song_edit", args=[self.song.pk]),
+            {"action": "save", "title": "Změněná", "author": "Autor", "body": "D\nNový text"},
+        )
+        self.assertRedirects(response, reverse("songs:song_detail", args=[self.song.pk]))
+        self.assertEqual(Song.objects.count(), 1)
+        self.song.refresh_from_db()
+        self.assertEqual(self.song.title, "Změněná")
+        self.assertIn("Nový text", self.song.body)
+
+    def test_edit_preview_does_not_persist_changes(self):
+        self.client.post(
+            reverse("songs:song_edit", args=[self.song.pk]),
+            {"action": "preview", "title": "Neuložím", "author": "", "body": "C\nzkouška"},
+        )
+        self.song.refresh_from_db()
+        self.assertEqual(self.song.title, "Původní")
+
+    def test_edit_missing_song_returns_404(self):
+        response = self.client.get(reverse("songs:song_edit", args=[999999]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_detail_links_to_edit_view(self):
+        response = self.client.get(reverse("songs:song_detail", args=[self.song.pk]))
+        self.assertContains(response, reverse("songs:song_edit", args=[self.song.pk]))
 
     def test_failed_import_shows_error(self):
         response = self.client.post(

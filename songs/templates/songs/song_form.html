@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Přidat píseň — Střediskový zpěvník</title>
+    <title>{% if song %}Upravit píseň{% else %}Přidat píseň{% endif %} — Střediskový zpěvník</title>
     <link rel="stylesheet" href="{% static 'songs/songbook.css' %}">
     <style>
         :root { --red: #c00014; --red-dark: #a0000f; --ink: #1a1a1a; --line: #e2e2e2; }
@@ -69,9 +69,9 @@
 <body>
     <div class="topbar">
         <a href="{% url 'songs:song_list' %}">← Zpět na seznam</a>
-        <h1>Přidat píseň</h1>
+        <h1>{% if song %}Upravit píseň{% else %}Přidat píseň{% endif %}</h1>
         <span class="spacer"></span>
-        <a href="/admin/songs/song/">Správa v adminu</a>
+        {% if song %}<a href="{% url 'songs:song_detail' song.pk %}">Zobrazit náhled</a>{% endif %}
     </div>
 
     <div class="layout">
@@ -81,7 +81,7 @@
                  fields — those live in the separate form below). -->
             <form method="post" class="card">
                 {% csrf_token %}
-                <h2>Import z pisnicky-akordy.cz</h2>
+                <h2>Načíst z webu (pisnicky-akordy.cz / kytario.com)</h2>
                 <div class="import">
                     <input type="url" name="url" value="{{ import_url }}"
                            placeholder="https://pisnicky-akordy.cz/interpret/pisen">
@@ -90,7 +90,7 @@
                 {% if import_error %}<p class="note err">{{ import_error }}</p>
                 {% elif imported %}<p class="note ok">Načteno z odkazu — zkontrolujte vpravo a uložte.</p>
                 {% else %}<p class="hint">Vložte odkaz na píseň a stiskněte <b>Načíst</b> — název,
-                    autor i text s akordy se vyplní automaticky.</p>{% endif %}
+                    autor i text s akordy se vyplní automaticky{% if song %} a nahradí stávající text{% endif %}.</p>{% endif %}
             </form>
 
             <form method="post" enctype="multipart/form-data" class="card">
@@ -116,7 +116,7 @@
                 </label>
 
                 <div class="actions">
-                    <button class="btn primary" type="submit" name="action" value="save">Uložit píseň</button>
+                    <button class="btn primary" type="submit" name="action" value="save">{% if song %}Uložit změny{% else %}Uložit píseň{% endif %}</button>
                     <!-- formnovalidate: let the user preview a half-filled song. -->
                     <button class="btn ghost" type="submit" name="action" value="preview" formnovalidate>Obnovit náhled</button>
                 </div>

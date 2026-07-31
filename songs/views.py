@@ -1,5 +1,3 @@
-import math
-
 import weasyprint
 from django.contrib.staticfiles import finders
 from django.http import HttpResponse
@@ -12,9 +10,9 @@ from .importer import SongImportError, fetch_song
 from .models import Song, title_sort_key
 from .parser import parse_song
 
-# Height of one A4 column's content area in CSS px (96 dpi): the page height minus
-# the top and bottom @page margins declared in songbook.css.
-_COLUMN_HEIGHT_PX = (297 - 12 - 14) * 96 / 25.4
+# Middle of the 8mm gutter between the two columns, in CSS px (96 dpi): a section
+# whose left edge is left of this sits in column 1, otherwise column 2.
+_COLUMN_SPLIT_PX = (12 + 89 + 4) * 96 / 25.4
 
 
 def _iter_boxes(box):
@@ -24,47 +22,50 @@ def _iter_boxes(box):
 
 
 def _measure_song_columns(entries, stylesheet):
-    """How many columns tall each song renders (1, 2, 3, …).
+    """How many columns each song actually occupies (1, 2, 3, …) in the real
+    two-column layout. Returns a list parallel to *entries*.
 
-    Each song is laid out alone on a very tall single column at the real column
-    width, so its natural height reveals whether it needs to spill into a second
-    column. Returns a list parallel to *entries*.
+    The book is rendered once (no spacers) and each song's fragments are counted
+    by the distinct (page, column) cells they land in. Because every song starts
+    at the top of a column (``break-before: column``), this count does not depend
+    on where the song happens to fall, so it can drive spacer placement exactly —
+    unlike estimating from raw height, which ignores the gaps that
+    ``break-inside: avoid`` leaves at column ends and drifts out of sync.
     """
     html = render_to_string(
         "songs/songbook_pdf.html", {"entries": entries, "include_toc": False, "pdf": True}
     )
-    measure = weasyprint.CSS(string=(
-        "@page { size: 89mm 20000mm; margin: 0 }"
-        ".songs { column-count: 1 !important }"
-        ".song { break-before: page !important; break-inside: avoid !important; margin: 0 !important }"
-    ))
-    doc = weasyprint.HTML(string=html).render(stylesheets=[stylesheet, measure])
-    heights = [
-        box.height
-        for page in doc.pages
-        for box in _iter_boxes(page._page_box)
-        if getattr(box, "element_tag", None) == "section"
-    ]
-    if len(heights) != len(entries):  # unexpected fragmentation — don't guess
-        return [1] * len(entries)
-    return [max(1, math.ceil(h / _COLUMN_HEIGHT_PX)) for h in heights]
+    doc = weasyprint.HTML(string=html).render(stylesheets=[stylesheet])
+    cells = {}  # song id -> set of (page index, column index)
+    for page_index, page in enumerate(doc.pages):
+        for box in _iter_boxes(page._page_box):
+            if getattr(box, "element_tag", None) != "section":
+                continue
+            element = getattr(box, "element", None)
+            song_id = element.get("id") if element is not None else None
+            if not song_id or not song_id.startswith("song-"):
+                continue
+            column = 0 if box.position_x < _COLUMN_SPLIT_PX else 1
+            cells.setdefault(song_id, set()).add((page_index, column))
+    return [max(1, len(cells.get("song-%s" % e["number"], {0}))) for e in entries]
 
 
 def _layout_with_spacers(entries, stylesheet):
     """Insert empty column-filler sections so a song that spans two columns begins
     at the top of a page (column 1), keeping it whole on one page.
 
-    Songs flow one-per-column (``break-before: column``). A two-column song that
+    Songs flow one-per-column (``break-before: column``). A multi-column song that
     would start in the right-hand column spills onto the next page; dropping an
     empty spacer into that right-hand column instead bumps the song to the next
-    page's left column, where both its columns sit on the same page.
+    page's left column, where both its columns sit on the same page. Uses the
+    measured column counts to track exactly which column each song lands in.
     """
     if len(entries) <= 1:
         return entries
     columns = _measure_song_columns(entries, stylesheet)
     flow, col = [], 0
     for entry, needed in zip(entries, columns):
-        if needed == 2 and col % 2 == 1:
+        if needed >= 2 and col % 2 == 1:  # would start in the right column and split
             flow.append({"spacer": True})
             col += 1
         flow.append(entry)
@@ -118,10 +119,13 @@ def song_form(request, pk=None):
                     imported = True
                 except SongImportError as exc:
                     import_error = str(exc)
-        elif action == "save":
+        elif action in ("save", "save_new"):
             form = SongForm(request.POST, request.FILES, instance=song)
             if form.is_valid():
-                return redirect("songs:song_detail", pk=form.save().pk)
+                form.save()
+                # Plain save returns to the songbook; "save and add another"
+                # reopens a blank add form to keep entering songs.
+                return redirect("songs:song_add" if action == "save_new" else "songs:song_list")
         else:  # "preview" — keep typed values without validating
             form = SongForm(initial=typed, instance=song)
 

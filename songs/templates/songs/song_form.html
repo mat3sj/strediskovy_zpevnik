@@ -54,8 +54,11 @@
                cursor: pointer; }
         .btn.primary { background: var(--red); color: #fff; }
         .btn.primary:hover { background: var(--red-dark); }
+        .btn.secondary { background: #444; color: #fff; }
+        .btn.secondary:hover { background: #222; }
         .btn.ghost { background: #fff; color: var(--ink); border: 1px solid #cfcfcf; }
         .btn.ghost:hover { background: #f4f4f4; }
+        .actions { flex-wrap: wrap; }
 
         /* Preview pane reuses the songbook stylesheet, one column like the detail view. */
         .preview-card { position: sticky; top: 1.5rem; }
@@ -117,6 +120,7 @@
 
                 <div class="actions">
                     <button class="btn primary" type="submit" name="action" value="save">{% if song %}Uložit změny{% else %}Uložit píseň{% endif %}</button>
+                    <button class="btn secondary" type="submit" name="action" value="save_new">Uložit a přidat další</button>
                     <!-- formnovalidate: let the user preview a half-filled song. -->
                     <button class="btn ghost" type="submit" name="action" value="preview" formnovalidate>Obnovit náhled</button>
                 </div>

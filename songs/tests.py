@@ -56,6 +56,43 @@ class ChordLineDetectionTests(SimpleTestCase):
         self.assertFalse(is_chord_line("R: Z celé jižní eskadrony"))
         self.assertFalse(is_chord_line(""))
 
+    def test_recognises_decorated_progression_lines(self):
+        # Section label, repeat marks + separators, comma-separated with a count.
+        self.assertTrue(is_chord_line("Intro: G Emi G Emi C D G D"))
+        self.assertTrue(is_chord_line("|: Am - Am/G - F - F :|"))
+        self.assertTrue(is_chord_line("Em, D, G, C, G, D 4x"))
+
+    def test_decorations_alone_are_not_a_chord_line(self):
+        self.assertFalse(is_chord_line("Intro:"))        # label, no chord
+        self.assertFalse(is_chord_line("|: - - :|"))      # marks/separators only
+        self.assertFalse(is_chord_line("4x"))
+
+
+class ProgressionTests(SimpleTestCase):
+    def _tokens(self, body):
+        return parse_song(body)["stanzas"][0]["lines"][0]["progression"]
+
+    def test_section_label_is_kept_and_bold_and_chords_follow(self):
+        tokens = self._tokens("Intro: G Emi C D")
+        self.assertEqual(tokens[0], {"label": "Intro:"})
+        self.assertEqual([t["chord"] for t in tokens if "chord" in t], ["G", "Emi", "C", "D"])
+
+    def test_repeat_marks_and_separators_are_text_chords_are_chords(self):
+        tokens = self._tokens("|: Am - Am/G - F :|")
+        self.assertEqual([t["chord"] for t in tokens if "chord" in t], ["Am", "Am/G", "F"])
+        self.assertEqual([t["text"] for t in tokens if "text" in t], ["|:", "-", "-", ":|"])
+
+    def test_comma_separated_chords_with_repeat_count(self):
+        tokens = self._tokens("Em, D, G 4x")
+        self.assertEqual([t["chord"] for t in tokens if "chord" in t], ["Em", "D", "G"])
+        self.assertEqual([t["text"] for t in tokens if "text" in t], ["4x"])
+
+    def test_chord_over_lyric_line_is_not_a_progression(self):
+        # A chord line above a lyric still aligns into stacked segments.
+        line = parse_song("C   G\nText")["stanzas"][0]["lines"][0]
+        self.assertNotIn("progression", line)
+        self.assertIn("segments", line)
+
 
 class AlignmentTests(SimpleTestCase):
     def test_chord_lands_on_correct_syllable(self):
@@ -157,7 +194,9 @@ class StandaloneMarkerTests(SimpleTestCase):
     def test_progression_is_not_numbered(self):
         progression = self.stanzas[0]
         self.assertIsNone(progression["number"])
-        self.assertTrue(progression["lines"][0]["has_chords"])
+        # A dangling chord line renders as an inline progression of chord tokens.
+        chords = [t["chord"] for t in progression["lines"][0]["progression"] if "chord" in t]
+        self.assertEqual(chords, ["Am", "F", "C", "G"])
 
     def test_standalone_verse_numbers(self):
         verses = [s for s in self.stanzas if s["kind"] == "verse" and s["number"]]
@@ -291,13 +330,21 @@ class SongAddViewTests(TestCase):
         self.assertContains(response, "la la la")
         self.assertEqual(Song.objects.count(), 0)
 
-    def test_save_creates_song_and_redirects_to_detail(self):
+    def test_save_creates_song_and_redirects_to_song_list(self):
         response = self.client.post(
             reverse("songs:song_add"),
             {"action": "save", "title": "Nová", "author": "X", "body": "C\nText"},
         )
-        song = Song.objects.get(title="Nová")
-        self.assertRedirects(response, reverse("songs:song_detail", args=[song.pk]))
+        self.assertTrue(Song.objects.filter(title="Nová").exists())
+        self.assertRedirects(response, reverse("songs:song_list"))
+
+    def test_save_and_add_another_creates_song_and_reopens_blank_form(self):
+        response = self.client.post(
+            reverse("songs:song_add"),
+            {"action": "save_new", "title": "První", "author": "", "body": "C\nText"},
+        )
+        self.assertTrue(Song.objects.filter(title="První").exists())
+        self.assertRedirects(response, reverse("songs:song_add"))
 
     def test_save_with_blank_title_is_rejected(self):
         response = self.client.post(
@@ -344,16 +391,25 @@ class SongEditViewTests(TestCase):
         self.assertContains(response, 'value="Původní"')      # title pre-filled
         self.assertContains(response, "Původní text")          # body pre-filled + previewed
 
-    def test_edit_save_updates_song_without_creating_a_new_one(self):
+    def test_edit_save_updates_song_and_redirects_to_song_list(self):
         response = self.client.post(
             reverse("songs:song_edit", args=[self.song.pk]),
             {"action": "save", "title": "Změněná", "author": "Autor", "body": "D\nNový text"},
         )
-        self.assertRedirects(response, reverse("songs:song_detail", args=[self.song.pk]))
+        self.assertRedirects(response, reverse("songs:song_list"))
         self.assertEqual(Song.objects.count(), 1)
         self.song.refresh_from_db()
         self.assertEqual(self.song.title, "Změněná")
         self.assertIn("Nový text", self.song.body)
+
+    def test_edit_save_and_add_another_reopens_blank_add_form(self):
+        response = self.client.post(
+            reverse("songs:song_edit", args=[self.song.pk]),
+            {"action": "save_new", "title": "Upravená", "author": "Autor", "body": "C\nText"},
+        )
+        self.assertRedirects(response, reverse("songs:song_add"))
+        self.song.refresh_from_db()
+        self.assertEqual(self.song.title, "Upravená")  # the edit was still saved
 
     def test_edit_preview_does_not_persist_changes(self):
         self.client.post(
@@ -412,6 +468,42 @@ class SongbookLayoutTests(SimpleTestCase):
         entries = [self._entry(i, 2) for i in range(1, 5)]
         flow = _layout_with_spacers(entries, self._stylesheet())
         self.assertFalse(any(item.get("spacer") for item in flow))
+
+    def _pages_of(self, flow, stylesheet, song_id):
+        import weasyprint
+        from django.template.loader import render_to_string
+
+        from songs import views
+
+        html = render_to_string(
+            "songs/songbook_pdf.html", {"entries": flow, "include_toc": False, "pdf": True}
+        )
+        doc = weasyprint.HTML(string=html).render(stylesheets=[stylesheet])
+        pages = set()
+        for page_index, page in enumerate(doc.pages):
+            for box in views._iter_boxes(page._page_box):
+                element = getattr(box, "element", None)
+                if getattr(box, "element_tag", None) == "section" and element is not None \
+                        and element.get("id") == song_id:
+                    pages.add(page_index)
+        return pages
+
+    def test_two_column_song_never_splits_across_pages(self):
+        # Regression for a two-column song that would start in the right column:
+        # after spacer placement it must sit whole on one page, not spill over.
+        from songs.views import _layout_with_spacers
+
+        stylesheet = self._stylesheet()
+        entries = [self._entry(1, 1), self._entry(2, 30)]  # short, then a 2-column song
+        flow = _layout_with_spacers(entries, stylesheet)
+        self.assertEqual(len(self._pages_of(flow, stylesheet, "song-2")), 1)
+
+    def test_measurement_reports_actual_column_counts(self):
+        from songs.views import _measure_song_columns
+
+        columns = _measure_song_columns([self._entry(1, 1), self._entry(2, 30)], self._stylesheet())
+        self.assertEqual(columns[0], 1)          # a one-stanza song is one column
+        self.assertGreaterEqual(columns[1], 2)   # a 30-stanza song spans two
 
 
 class ViewTests(TestCase):

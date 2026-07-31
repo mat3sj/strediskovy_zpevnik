@@ -41,10 +41,13 @@ Output shape::
                 "number": int | None,      # verse number, None otherwise
                 "label": str | None,        # chorus label to show (e.g. "Ref1")
                 "lines": [
-                    {                        # one rendered line
+                    # either a lyric line (chords stacked above the text) …
+                    {
                         "has_chords": bool,  # reserve a chord row above the text?
                         "segments": [{"chord": str | None, "text": str}, ...],
                     },
+                    # … or a dangling chord progression rendered inline:
+                    {"progression": [{"chord": str} | {"label": str} | {"text": str}, ...]},
                     ...
                 ],
             },
@@ -70,8 +73,12 @@ CHORD_TOKEN = re.compile(
     r"$"
 )
 
-# Tokens allowed alongside chords on a chord line (e.g. a progression "Am - F - C").
-CHORD_SEPARATORS = {"-", "|"}
+# Decorations allowed alongside chords on a chord-progression line, e.g.
+# "Intro: G Emi C", "|: Am - Am/G - F :|", "Em, D, G 4x".
+CHORD_SEPARATORS = {"-", "|", ","}          # standalone separators
+REPEAT_MARKS = {"|:", ":|", "[:", ":]", "||"}
+REPEAT_COUNT = re.compile(r"^\d+[xX×]$")     # "4x", "2X"
+SECTION_LABEL = re.compile(r"^[^\W\d_][\w.]*:$")  # "Intro:", "Mezihra:", "Sólo:"
 
 # Inline chorus marker at the start of a text line: "R: ...", "R1: ...", "Ref: ...".
 REFRAIN = re.compile(r"^\s*(R\d*|Ref\.?|Refrén)\s*:", re.IGNORECASE)
@@ -86,19 +93,43 @@ STANDALONE_VERSE = re.compile(r"^\s*(\d+)[.)]?\s*$")
 STANDALONE_CHORUS = re.compile(r"^\s*(?:R|Ref|Refrén)\s*\d*\s*[:.]?\s*$", re.IGNORECASE)
 
 
-def is_chord_line(line):
-    """True if *line* is non-empty and made only of chords (and ``-``/``|`` separators).
+def _progression_tokens(line):
+    """Tokenise *line* into render tokens if it is a chord line, else return None.
 
-    At least one real chord token is required, so a line of separators alone or a
-    plain lyric line is not mistaken for chords.
+    Every whitespace-separated token must be a chord or an allowed decoration
+    (separator, bar/repeat mark, repeat count, or a section label such as
+    ``Intro:``), and at least one real chord must be present. Returns a list of
+    ``{"chord": str}`` / ``{"label": str}`` / ``{"text": str}`` tokens for
+    rendering; a trailing comma on a chord (``Em,``) is dropped.
     """
-    tokens = line.split()
-    if not tokens:
-        return False
-    chords = [t for t in tokens if t not in CHORD_SEPARATORS]
-    if not chords:
-        return False
-    return all(CHORD_TOKEN.match(token) for token in chords)
+    raw_tokens = line.split()
+    if not raw_tokens:
+        return None
+    tokens, has_chord = [], False
+    for raw in raw_tokens:
+        if raw in REPEAT_MARKS or raw in CHORD_SEPARATORS:
+            tokens.append({"text": raw})
+            continue
+        if REPEAT_COUNT.match(raw):
+            tokens.append({"text": raw})
+            continue
+        core = raw.rstrip(",")
+        if core and CHORD_TOKEN.match(core):
+            tokens.append({"chord": core})
+            has_chord = True
+            continue
+        if SECTION_LABEL.match(raw):
+            tokens.append({"label": raw})
+            continue
+        return None  # a real (non-chord) word — this is a lyric line
+    return tokens if has_chord else None
+
+
+def is_chord_line(line):
+    """True if *line* is a chord line: only chords and allowed decorations, with
+    at least one real chord (so a bare separator line or lyric is not mistaken
+    for chords)."""
+    return _progression_tokens(line) is not None
 
 
 def _first_text_line(block):
@@ -149,12 +180,19 @@ def _line(segments):
     }
 
 
+def _progression(line):
+    """A dangling chord line rendered inline: chords, section labels, separators
+    and repeat marks on one row (an intro/interlude/progression), not stacked
+    above a lyric."""
+    return {"progression": _progression_tokens(line)}
+
+
 def _pair_lines(block):
     """Turn a block's raw lines into a list of rendered-line dicts.
 
     A chord line immediately followed by a lyric line is aligned into one output
     line. A lyric line with no chords above it becomes a single chord-less segment.
-    A dangling chord line (no lyric below) renders as chords only.
+    A dangling chord line (no lyric below) renders as an inline progression.
     """
     lines = []
     i, n = 0, len(block)
@@ -165,7 +203,7 @@ def _pair_lines(block):
                 lines.append(_line(align(line, block[i + 1])))
                 i += 2
             else:
-                lines.append(_line(align(line, "")))
+                lines.append(_progression(line))
                 i += 1
         else:
             lines.append(_line([{"chord": None, "text": line}]))

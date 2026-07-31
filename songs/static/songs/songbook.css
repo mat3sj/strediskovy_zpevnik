@@ -148,16 +148,18 @@ body {
     break-inside: avoid;
 }
 
-/* Only a numbered verse is indented, so its number can hang into the padding
-   (below). A verse whose number is written inline in the lyrics has no number
-   to hang, so it stays flush-left and its lines don't start at ragged spots. */
+/* A numbered verse lays its number in a fixed gutter to the left of the lines,
+   so every line of the verse (including a long first line that wraps) aligns at
+   the same left edge. A verse whose number is written inline in the lyrics is
+   not "numbered" and stays flush-left. */
 .stanza.verse.numbered {
-    padding-left: 1.6em;
+    display: flex;
+    align-items: baseline;  /* the number sits on the first line's baseline */
 }
 
-/* Hang the verse number into the left padding. */
-.stanza.verse.numbered .line.first {
-    margin-left: -1.6em;
+.stanza-body {
+    flex: 1 1 auto;
+    min-width: 0;  /* let the lines wrap within the column instead of overflowing */
 }
 
 /* Choruses: vertical rule down the left edge, no verse number. */
@@ -167,6 +169,7 @@ body {
 }
 
 .verse-num {
+    flex: 0 0 auto;
     min-width: 1.4em;
     margin-right: 0.2em;
     font-weight: normal;
@@ -222,4 +225,27 @@ body {
     overflow-wrap: break-word;
     min-height: 1.15em;
     line-height: 1.15;
+}
+
+/* --- A chord-progression / section line ---------------------------------- */
+/* Chords, section labels ("Intro:"), separators and repeat marks laid out
+   inline on one baseline (an intro/interlude/"Em D G 4x"), rather than chords
+   stacked above a lyric. */
+.line.progression {
+    align-items: baseline;
+    gap: 0 0.5em;
+    margin: 0.4mm 0 1.4mm;
+}
+
+.prog-chord {
+    font-weight: bold;
+    color: #c00014;  /* same red as the stacked .chord */
+}
+
+.prog-label {
+    font-weight: bold;
+}
+
+.prog-sep {
+    color: #777;
 }

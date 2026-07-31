@@ -14,17 +14,30 @@ so both show identical parsing/alignment.{% endcomment %}
         </div>
         {% for stanza in entry.parsed.stanzas %}
         <div class="stanza {{ stanza.kind }}{% if stanza.number %} numbered{% endif %}">
+            {% comment %}The verse number sits in a fixed gutter beside the lines
+            (not inside the first line), so a long/ wrapping first line stays
+            aligned with the rest of the verse instead of dropping below the
+            number.{% endcomment %}
+            {% if stanza.number %}<span class="verse-num">{{ stanza.number }}.</span>{% endif %}
+            <div class="stanza-body">
             {% for line in stanza.lines %}
             {% spaceless %}
+            {% if line.progression %}
+            <div class="line progression{% if forloop.first %} first{% endif %}">
+                {% if forloop.first and stanza.label %}<span class="chorus-label">{{ stanza.label }}</span>{% endif %}
+                {% for tok in line.progression %}{% if tok.chord %}<span class="prog-chord">{{ tok.chord }}</span>{% elif tok.label %}<span class="prog-label">{{ tok.label }}</span>{% else %}<span class="prog-sep">{{ tok.text }}</span>{% endif %}{% endfor %}
+            </div>
+            {% else %}
             <div class="line{% if forloop.first %} first{% endif %}">
-                {% if forloop.first and stanza.number %}<span class="verse-num">{{ stanza.number }}.</span>{% endif %}
                 {% if forloop.first and stanza.label %}<span class="chorus-label">{{ stanza.label }}</span>{% endif %}
                 {% for seg in line.segments %}<span class="seg">{% if line.has_chords %}<span class="chord">{{ seg.chord|default:"" }}</span>{% endif %}<span class="txt">{{ seg.text }}</span></span>{% endfor %}
             </div>
+            {% endif %}
             {% endspaceless %}
             {% empty %}
             {% if stanza.label %}<div class="line first"><span class="chorus-label">{{ stanza.label }}</span></div>{% endif %}
             {% endfor %}
+            </div>
         </div>
         {% endfor %}
     </div>

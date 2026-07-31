@@ -230,11 +230,13 @@ body {
 /* --- A chord-progression / section line ---------------------------------- */
 /* Chords, section labels ("Intro:"), separators and repeat marks laid out
    inline on one baseline (an intro/interlude/"Em D G 4x"), rather than chords
-   stacked above a lyric. */
+   stacked above a lyric. font-size matches the stacked .chord above so a chord
+   is the same size wherever it appears. */
 .line.progression {
     align-items: baseline;
     gap: 0 0.5em;
     margin: 0.4mm 0 1.4mm;
+    font-size: 0.85em;
 }
 
 .prog-chord {

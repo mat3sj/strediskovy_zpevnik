@@ -1,0 +1,10 @@
+{% extends "admin/change_list.html" %}
+
+{% comment %}Adds the bulk JSON round trip to the song changelist's object-tools
+row (next to "Add song"), which is where a maintenance action belongs — out of
+the way of the public songbook UI but one click from the data.{% endcomment %}
+{% block object-tools-items %}
+<li><a href="{{ json_export_url }}">Export všech do JSON</a></li>
+<li><a href="{{ json_import_url }}">Import z JSON</a></li>
+{{ block.super }}
+{% endblock %}

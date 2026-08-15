@@ -1,134 +1,70 @@
-{% load static %}<!DOCTYPE html>
-<html lang="cs">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% if song %}Upravit píseň{% else %}Přidat píseň{% endif %} — Střediskový zpěvník</title>
-    <link rel="stylesheet" href="{% static 'songs/songbook.css' %}">
-    <style>
-        :root { --red: #c00014; --red-dark: #a0000f; --ink: #1a1a1a; --line: #e2e2e2; }
-        * { box-sizing: border-box; }
-        body { font-family: system-ui, -apple-system, sans-serif; margin: 0; color: var(--ink);
-               background: #efefef; }
-        a { color: var(--red); text-decoration: none; }
-        a:hover { text-decoration: underline; }
-        .topbar { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.5rem;
-                  background: #fff; border-bottom: 1px solid var(--line); }
-        .topbar h1 { font-size: 1.15rem; margin: 0; }
-        .topbar .spacer { margin-left: auto; }
+{% extends "base.html" %}
+{% load static %}
 
-        .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-                  gap: 1.5rem; max-width: 1200px; margin: 1.5rem auto; padding: 0 1.5rem; }
-        @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+{% block title %}{% if song %}Upravit {{ song.title }}{% else %}Přidat píseň{% endif %} — {{ SITE_NAME }}{% endblock %}
 
-        .card { background: #fff; border: 1px solid var(--line); border-radius: 10px;
-                padding: 1.25rem; box-shadow: 0 1px 6px rgba(0,0,0,.05); }
-        .card + .card { margin-top: 1.25rem; }
-        .card h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em;
-                   color: #888; margin: 0 0 .8rem; }
+{% block head %}<link rel="stylesheet" href="{% static 'songs/songbook.css' %}">{% endblock %}
 
-        /* Import bar */
-        .import { display: flex; gap: .6rem; flex-wrap: wrap; }
-        .import input[type=url] { flex: 1 1 16rem; }
-        .hint { color: #777; font-size: .85rem; margin: .6rem 0 0; }
-        .note { margin: .6rem 0 0; padding: .55rem .8rem; border-radius: 6px; font-size: .9rem; }
-        .note.ok { background: #e8f5e9; color: #1b5e20; }
-        .note.err { background: #fdecea; color: #b71c1c; }
-
-        /* Form fields */
-        label.field { display: block; margin-top: 1rem; }
-        label.field:first-child { margin-top: 0; }
-        .field > span { display: block; font-weight: 600; font-size: .85rem; margin-bottom: .3rem; }
-        input[type=url], input[type=text], textarea, input[type=file] { width: 100%; }
-        input[type=url], input[type=text], textarea {
-            font-size: 1rem; padding: .5rem .6rem; border: 1px solid #cfcfcf;
-            border-radius: 6px; font-family: inherit; }
-        input:focus, textarea:focus { outline: 2px solid var(--red); border-color: var(--red); }
-        .body-input { font-family: ui-monospace, Menlo, Monaco, "Courier New", monospace;
-                      white-space: pre; overflow-x: auto; tab-size: 4; line-height: 1.3;
-                      font-size: .85rem; }
-        .errors { color: #b71c1c; font-size: .85rem; margin: .3rem 0 0; padding-left: 1rem; }
-
-        .actions { display: flex; gap: .6rem; margin-top: 1.25rem; align-items: center; }
-        .btn { border: 0; border-radius: 6px; padding: .6rem 1.1rem; font-size: 1rem;
-               cursor: pointer; }
-        .btn.primary { background: var(--red); color: #fff; }
-        .btn.primary:hover { background: var(--red-dark); }
-        .btn.secondary { background: #444; color: #fff; }
-        .btn.secondary:hover { background: #222; }
-        .btn.ghost { background: #fff; color: var(--ink); border: 1px solid #cfcfcf; }
-        .btn.ghost:hover { background: #f4f4f4; }
-        .actions { flex-wrap: wrap; }
-
-        /* Preview pane reuses the songbook stylesheet, one column like the detail view. */
-        .preview-card { position: sticky; top: 1.5rem; }
-        .paper { background: #fff; padding: 10mm; border: 1px solid var(--line);
-                 border-radius: 6px; overflow-x: auto; }
-        .paper .songs { column-count: 1; }
-        .empty-preview { color: #999; text-align: center; padding: 3rem 1rem;
-                         font-style: italic; }
-    </style>
-</head>
-<body>
-    <div class="topbar">
-        <a href="{% url 'songs:song_list' %}">← Zpět na seznam</a>
-        <h1>{% if song %}Upravit píseň{% else %}Přidat píseň{% endif %}</h1>
-        <span class="spacer"></span>
-        {% if song %}<a href="{% url 'songs:song_detail' song.pk %}">Zobrazit náhled</a>{% endif %}
+{% block body %}
+<div class="page wide">
+    <div class="page-head">
+        <div>
+            <h1>{% if song %}Upravit píseň{% else %}Přidat píseň{% endif %}</h1>
+            <p class="subtitle">Napište akordy do řádku nad text — náhled vpravo ukazuje výsledek.</p>
+        </div>
+        <div class="spacer"></div>
+        <a class="btn btn-ghost btn-sm" href="{% url 'songs:song_list' %}">← Zpět na písně</a>
+        {% if song %}<a class="btn btn-outline btn-sm" href="{{ song.get_absolute_url }}">Otevřít náhled</a>{% endif %}
     </div>
 
-    <div class="layout">
+    <div class="grid-2">
         <div>
-            <!-- Import: a form of its own, with no required fields, so pressing
-                 Načíst always submits (the browser can't block it on empty song
-                 fields — those live in the separate form below). -->
-            <form method="post" class="card">
+            {% comment %}Import lives in a form of its own, with no required fields,
+            so pressing Načíst always submits — the browser cannot block it on the
+            (still empty) song fields, which sit in the separate form below.{% endcomment %}
+            <form method="post" class="card card-pad">
                 {% csrf_token %}
-                <h2>Načíst z webu (pisnicky-akordy.cz / kytario.com)</h2>
-                <div class="import">
-                    <input type="url" name="url" value="{{ import_url }}"
+                <h2 class="card-title">Načíst z webu</h2>
+                <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+                    <input type="url" name="url" value="{{ import_url }}" style="flex:1 1 16rem"
                            placeholder="https://pisnicky-akordy.cz/interpret/pisen">
-                    <button class="btn primary" type="submit" name="action" value="import">Načíst</button>
+                    <button class="btn btn-outline" type="submit" name="action" value="import">Načíst</button>
                 </div>
-                {% if import_error %}<p class="note err">{{ import_error }}</p>
-                {% elif imported %}<p class="note ok">Načteno z odkazu — zkontrolujte vpravo a uložte.</p>
-                {% else %}<p class="hint">Vložte odkaz na píseň a stiskněte <b>Načíst</b> — název,
-                    autor i text s akordy se vyplní automaticky{% if song %} a nahradí stávající text{% endif %}.</p>{% endif %}
+                {% if import_error %}<p class="note note-err" style="margin-top:.6rem">{{ import_error }}</p>
+                {% elif imported %}<p class="note note-ok" style="margin-top:.6rem">Načteno — zkontrolujte náhled a uložte.</p>
+                {% else %}<p class="field-help" style="margin:.6rem 0 0;font-size:.83rem;color:var(--text-faint)">
+                    Podporujeme <b>pisnicky-akordy.cz</b> a <b>kytario.com</b> — název, autor i text
+                    s akordy se vyplní samy{% if song %} a přepíší stávající text{% endif %}.</p>{% endif %}
             </form>
 
-            <form method="post" enctype="multipart/form-data" class="card">
+            <form method="post" enctype="multipart/form-data" class="card card-pad" data-submit-shortcut>
                 {% csrf_token %}
-                <h2>Píseň</h2>
-                {% if form.non_field_errors %}<p class="note err">{{ form.non_field_errors }}</p>{% endif %}
+                <h2 class="card-title">Píseň</h2>
+                {% if form.non_field_errors %}<p class="note note-err">{{ form.non_field_errors }}</p>{% endif %}
 
-                <label class="field"><span>Název</span>
-                    {{ form.title }}
-                    {% if form.title.errors %}<div class="errors">{{ form.title.errors }}</div>{% endif %}
-                </label>
-                <label class="field"><span>Autor / interpret</span>
-                    {{ form.author }}
-                    {% if form.author.errors %}<div class="errors">{{ form.author.errors }}</div>{% endif %}
-                </label>
-                <label class="field"><span>Text s akordy</span>
-                    {{ form.body }}
-                    {% if form.body.errors %}<div class="errors">{{ form.body.errors }}</div>{% endif %}
-                </label>
-                <label class="field"><span>Obrázek (nepovinné)</span>
-                    {{ form.image }}
-                    {% if form.image.errors %}<div class="errors">{{ form.image.errors }}</div>{% endif %}
-                </label>
-
-                <div class="actions">
-                    <button class="btn primary" type="submit" name="action" value="save">{% if song %}Uložit změny{% else %}Uložit píseň{% endif %}</button>
-                    <button class="btn secondary" type="submit" name="action" value="save_new">Uložit a přidat další</button>
-                    <!-- formnovalidate: let the user preview a half-filled song. -->
-                    <button class="btn ghost" type="submit" name="action" value="preview" formnovalidate>Obnovit náhled</button>
+                {% for field in form %}
+                <div class="field">
+                    <label class="label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.help_text %}<p class="help">{{ field.help_text }}</p>{% endif %}
+                    {% if field.errors %}<ul class="field-errors">{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
                 </div>
+                {% endfor %}
+
+                <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1.25rem">
+                    <button class="btn btn-primary" type="submit" name="action" value="save" data-primary-submit>
+                        {% if song %}Uložit změny{% else %}Uložit píseň{% endif %}
+                    </button>
+                    <button class="btn btn-outline" type="submit" name="action" value="save_new">Uložit a přidat další</button>
+                    {# formnovalidate: let the user preview a half-filled song. #}
+                    <button class="btn btn-ghost" type="submit" name="action" value="preview" formnovalidate>Obnovit náhled</button>
+                </div>
+                <p style="margin:.7rem 0 0;font-size:.8rem;color:var(--text-faint)">Tip: uložíte i klávesou ⌘/Ctrl + Enter.</p>
             </form>
         </div>
 
-        <div class="card preview-card">
-            <h2>Náhled</h2>
+        <div class="card card-pad preview-sticky">
+            <h2 class="card-title">Náhled</h2>
             {% if preview %}
             <div class="paper">
                 <div class="songs">
@@ -136,9 +72,12 @@
                 </div>
             </div>
             {% else %}
-            <p class="empty-preview">Náhled se zobrazí, jakmile bude vyplněný text písně.</p>
+            <div class="empty-state" style="border:0;background:transparent">
+                <span class="big" aria-hidden="true">🎼</span>
+                <p>Náhled se zobrazí, jakmile vyplníte text písně.</p>
+            </div>
             {% endif %}
         </div>
     </div>
-</body>
-</html>
+</div>
+{% endblock %}

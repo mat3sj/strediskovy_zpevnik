@@ -1,49 +1,57 @@
-{% load static %}<!DOCTYPE html>
-<html lang="cs">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ song.title }} — náhled</title>
-    <link rel="stylesheet" href="{% static 'songs/songbook.css' %}">
-    <style>
-        /* Screen chrome around the reused print stylesheet. */
-        body { background: #efefef; margin: 0; }
-        .topbar {
-            max-width: 210mm; margin: 0 auto; padding: 1rem 4mm;
-            display: flex; gap: 1rem; align-items: center;
-            font-family: system-ui, -apple-system, sans-serif; font-size: 1rem;
-        }
-        .topbar a { color: #c00014; text-decoration: none; }
-        .topbar a:hover { text-decoration: underline; }
-        .topbar .spacer { margin-left: auto; }
-        .btn { background: #c00014; color: #fff; border: 0; padding: .5rem .9rem;
-               border-radius: 6px; cursor: pointer; font-size: 1rem; }
-        .btn:hover { background: #a0000f; }
-        .paper {
-            background: #fff; max-width: 210mm; margin: 0 auto 2rem; padding: 12mm;
-            box-shadow: 0 1px 8px rgba(0,0,0,.18);
-        }
-        /* One column on screen (the songbook itself uses two). */
-        .paper .songs { column-count: 1; }
-        .hint { max-width: 210mm; margin: 0 auto .5rem; padding: 0 4mm;
-                color: #666; font-family: system-ui, sans-serif; font-size: .85rem; }
-    </style>
-</head>
-<body>
-    <div class="topbar">
-        <a href="{% url 'songs:song_list' %}">← Zpět na seznam</a>
-        <a href="{% url 'songs:song_edit' song.pk %}">Upravit</a>
-        <form method="post" action="{% url 'songs:generate_pdf' %}" class="spacer">
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ song.title }} — {{ SITE_NAME }}{% endblock %}
+
+{% comment %}The print stylesheet is loaded verbatim so the preview renders the
+song exactly as the PDF will — that is the whole point of this page.{% endcomment %}
+{% block head %}<link rel="stylesheet" href="{% static 'songs/songbook.css' %}">{% endblock %}
+
+{% block body %}
+<div class="page narrow" style="max-width: 900px">
+    <div class="detail-toolbar">
+        <a class="btn btn-ghost btn-sm" href="{% url 'songs:song_list' %}">← Zpět na písně</a>
+        {% if user.is_authenticated %}
+        <a class="btn btn-outline btn-sm" href="{% url 'songs:song_edit' song.pk %}">Upravit</a>
+        {% endif %}
+        <span class="spacer"></span>
+
+        {% if collection_form %}
+        <form method="post" action="{% url 'songs:collection_add_selection' %}"
+              style="display:flex;align-items:center;gap:.4rem">
+            {% csrf_token %}
+            <input type="hidden" name="song" value="{{ song.pk }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {{ collection_form.collection }}
+            <button type="submit" class="btn btn-outline btn-sm">Do sbírky</button>
+        </form>
+        {% endif %}
+
+        <form method="post" action="{% url 'songs:generate_pdf' %}">
             {% csrf_token %}
             <input type="hidden" name="songs" value="{{ song.pk }}">
-            <button class="btn" type="submit">Generovat PDF</button>
+            <button class="btn btn-primary btn-sm" type="submit">Generovat PDF</button>
         </form>
     </div>
-    <p class="hint">Náhled zpracování — zkontrolujte zarovnání akordů nad slabikami.</p>
+
+    <p class="note note-info" style="margin-bottom:1rem">
+        Náhled zpracování — zkontrolujte, že akordy sedí nad správnými slabikami.
+        V PDF se píseň sází do dvou sloupců.
+    </p>
+
     <div class="paper">
         <div class="songs">
             {% include "songs/_song_body.html" %}
         </div>
     </div>
-</body>
-</html>
+
+    {% comment %}Deleting is superuser-only: songs are shared, so removing one
+    empties it out of every user's collections. The link leads to a confirmation
+    page rather than deleting on the spot.{% endcomment %}
+    {% if user.is_superuser %}
+    <p style="margin-top:1.25rem">
+        <a class="btn btn-danger btn-sm" href="{% url 'songs:song_delete' song.pk %}">Smazat píseň</a>
+    </p>
+    {% endif %}
+</div>
+{% endblock %}

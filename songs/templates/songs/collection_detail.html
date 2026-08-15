@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load songbook %}
+
+{% block title %}{{ collection.name }} — {{ SITE_NAME }}{% endblock %}
+
+{% block body %}
+<div class="page">
+    <div class="page-head">
+        <div>
+            <a class="btn btn-ghost btn-sm" href="{% url 'songs:collection_list' %}" style="margin-bottom:.4rem">← Sbírky</a>
+            <h1>{{ collection.name }}</h1>
+            <p class="subtitle">
+                {{ members|length }} {{ members|length|czplural:"píseň,písně,písní" }}
+                {% if collection.description %}· {{ collection.description }}{% endif %}
+            </p>
+        </div>
+        <div class="spacer"></div>
+        <a class="btn btn-ghost btn-sm" href="{% url 'songs:collection_edit' collection.pk %}">Nastavení</a>
+        <a class="btn btn-outline btn-sm" href="{% url 'songs:song_list' %}">Přidat písně</a>
+    </div>
+
+    {% if selection_count %}
+    <form method="post" action="{% url 'songs:collection_add_selection' %}" class="note note-info"
+          style="display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;margin-bottom:1rem">
+        {% csrf_token %}
+        <input type="hidden" name="collection" value="{{ collection.pk }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <span>Ve výběru máte <b>{{ selection_count }}</b> {{ selection_count|czplural:"píseň,písně,písní" }}.</span>
+        <button type="submit" class="btn btn-primary btn-sm">Přidat do této sbírky</button>
+    </form>
+    {% endif %}
+
+    {% if members %}
+    <form method="post" action="{% url 'songs:collection_pdf' collection.pk %}" class="detail-toolbar">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-primary">Generovat PDF</button>
+        <label class="checkline"><input type="checkbox" name="toc" value="1"
+               {% if collection.include_toc %}checked{% endif %}> Obsah</label>
+        <label class="checkline"><input type="checkbox" name="order" value="alphabetical"> Seřadit abecedně</label>
+        <span class="spacer"></span>
+        <span style="font-size:.84rem;color:var(--text-faint)">Bez zaškrtnutí se tiskne v pořadí níže.</span>
+    </form>
+
+    <ul class="member-list card">
+        {% for member in members %}
+        <li class="member">
+            <span class="pos">{{ forloop.counter }}.</span>
+            <span class="names">
+                <a class="title" href="{{ member.song.get_absolute_url }}">{{ member.song.title }}</a>
+                {% if member.song.author %}<span class="author"> — {{ member.song.author }}</span>{% endif %}
+            </span>
+            <span class="member-actions">
+                <form method="post" action="{% url 'songs:collection_move_song' collection.pk member.song.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="direction" value="up">
+                    <button class="btn btn-ghost btn-icon" type="submit" aria-label="Posunout nahoru"
+                            {% if forloop.first %}disabled{% endif %}>↑</button>
+                </form>
+                <form method="post" action="{% url 'songs:collection_move_song' collection.pk member.song.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="direction" value="down">
+                    <button class="btn btn-ghost btn-icon" type="submit" aria-label="Posunout dolů"
+                            {% if forloop.last %}disabled{% endif %}>↓</button>
+                </form>
+                <form method="post" action="{% url 'songs:collection_remove_song' collection.pk member.song.pk %}">
+                    {% csrf_token %}
+                    <button class="btn btn-ghost btn-icon" type="submit" aria-label="Odebrat ze sbírky">×</button>
+                </form>
+            </span>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty-state">
+        <span class="big" aria-hidden="true">🎵</span>
+        <p>Sbírka je zatím prázdná.<br>
+            Vyberte písně v knihovně a přidejte je sem tlačítkem <b>Do sbírky</b>.</p>
+        <a class="btn btn-primary btn-sm" href="{% url 'songs:song_list' %}">Vybrat písně</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

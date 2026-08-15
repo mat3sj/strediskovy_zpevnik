@@ -1,0 +1,62 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">Správa</a>
+    &rsaquo; <a href="{% url 'admin:app_list' app_label='songs' %}">Písně</a>
+    &rsaquo; <a href="{% url 'admin:songs_song_changelist' %}">Písně</a>
+    &rsaquo; Import z JSON
+</div>
+{% endblock %}
+
+{% block content %}
+<p>
+    Nahrajte JSON ve stejném tvaru, jaký vrací
+    <a href="{{ export_url }}">export všech písní</a> (nebo hromadná akce
+    <em>Exportovat vybrané písně do JSON</em> v seznamu).
+    Písně se párují podle&nbsp;<code>id</code>; uvedená pole
+    (<code>title</code>, <code>author</code>, <code>body</code>) se přepíší,
+    neuvedená zůstanou beze změny.
+</p>
+
+<pre style="background:#f4f4f4;padding:.8em 1em;border-radius:6px;overflow:auto">{% templatetag openbrace %}
+  "version": 1,
+  "songs": [
+    {% templatetag openbrace %}"id": 12, "title": "Déšť", "author": "Wabi Ryvola", "body": "D\nDéšť ti…"{% templatetag closebrace %}
+  ]
+{% templatetag closebrace %}</pre>
+
+<form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="submit-row">
+        <input type="submit" name="preview" value="Zkontrolovat (nic neuloží)">
+        <input type="submit" name="commit" value="Nahrát" class="default">
+    </div>
+</form>
+
+{% if report %}
+<h2>{% if committed %}Hotovo{% else %}Náhled – nic nebylo uloženo{% endif %}</h2>
+<p><strong>{{ report.summary }}</strong></p>
+
+{% if report.updated %}
+<h3>Upraveno ({{ report.updated|length }})</h3>
+<ul>{% for id, title in report.updated %}<li><a href="{% url 'admin:songs_song_change' id %}">#{{ id }} {{ title }}</a></li>{% endfor %}</ul>
+{% endif %}
+
+{% if report.created %}
+<h3>Přidáno ({{ report.created|length }})</h3>
+<ul>{% for id, title in report.created %}<li>#{{ id }} {{ title }}</li>{% endfor %}</ul>
+{% endif %}
+
+{% if report.unchanged %}
+<h3>Beze změny ({{ report.unchanged|length }})</h3>
+<ul>{% for id, title in report.unchanged %}<li>#{{ id }} {{ title }}</li>{% endfor %}</ul>
+{% endif %}
+
+{% if report.skipped %}
+<h3>Přeskočeno ({{ report.skipped|length }})</h3>
+<ul>{% for identifier, reason in report.skipped %}<li>{{ identifier }} — {{ reason }}</li>{% endfor %}</ul>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% load songbook %}
+
+{% block title %}Sbírky — {{ SITE_NAME }}{% endblock %}
+
+{% block body %}
+<div class="page">
+    <div class="page-head">
+        <div>
+            <h1>Moje sbírky</h1>
+            <p class="subtitle">Vlastní zpěvníky — vyberte písně jednou a tiskněte je kdykoli znovu.</p>
+        </div>
+        <div class="spacer"></div>
+        <a class="btn btn-primary" href="{% url 'songs:collection_add' %}">+ Nová sbírka</a>
+    </div>
+
+    {% if selection_count %}
+    <p class="note note-info" style="margin-bottom:1rem">
+        Máte vybráno <b>{{ selection_count }}</b> {{ selection_count|czplural:"píseň,písně,písní" }}.
+        Přidejte je do sbírky níže, nebo
+        <a href="{% url 'songs:collection_add' %}?from_selection=1">založte novou sbírku z výběru</a>.
+    </p>
+    {% endif %}
+
+    {% if collections %}
+    <div class="collection-grid">
+        {% for collection in collections %}
+        <a class="collection-card" href="{{ collection.get_absolute_url }}">
+            <span class="name">{{ collection.name }}</span>
+            {% if collection.description %}<span class="desc">{{ collection.description }}</span>{% endif %}
+            <span class="meta">
+                <span class="pill">{{ collection.song_count }} {{ collection.song_count|czplural:"píseň,písně,písní" }}</span>
+                · upraveno {{ collection.updated|date:"j. n. Y" }}
+            </span>
+        </a>
+        {% endfor %}
+        <a class="collection-card is-new" href="{% url 'songs:collection_add' %}">
+            <span style="font-size:1.6rem" aria-hidden="true">＋</span>
+            <span>Nová sbírka</span>
+        </a>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <span class="big" aria-hidden="true">📚</span>
+        <p>Zatím nemáte žádnou sbírku.<br>
+            Sbírka je váš vlastní zpěvník — pojmenovaný, seřazený výběr písní.</p>
+        <a class="btn btn-primary btn-sm" href="{% url 'songs:collection_add' %}">Založit první sbírku</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

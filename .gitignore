@@ -5,12 +5,21 @@ __pycache__/
 venv/
 env/
 
+# Secrets — never commit these. .env.example is the tracked template.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
 # Django
 db.sqlite3
 db.sqlite3-journal
+db.sqlite3.bak*
 *.log
 local_settings.py
 media/
+staticfiles/
 
 # IDE
 .idea/

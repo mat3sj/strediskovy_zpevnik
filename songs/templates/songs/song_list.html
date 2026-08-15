@@ -1,73 +1,141 @@
-<!DOCTYPE html>
-<html lang="cs">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Střediskový zpěvník</title>
-    <style>
-        body { font-family: system-ui, -apple-system, sans-serif; margin: 2rem auto; max-width: 760px; padding: 0 1rem; color: #1a1a1a; }
-        h1 { margin-bottom: .25rem; }
-        .sub { color: #666; margin-top: 0; }
-        .toolbar { display: flex; gap: .75rem; align-items: center; margin: 1rem 0; flex-wrap: wrap; }
-        .btn { background: #c00014; color: #fff; border: 0; padding: .55rem 1rem; border-radius: 6px; font-size: 1rem; cursor: pointer; }
-        .btn:hover { background: #a0000f; }
-        .btn.secondary { background: #444; }
-        .btn.secondary:hover { background: #222; }
-        .opt { display: inline-flex; align-items: center; gap: .35rem; color: #333; cursor: pointer; }
-        ul { list-style: none; padding: 0; margin: 0; border: 1px solid #e2e2e2; border-radius: 8px; overflow: hidden; }
-        li { display: flex; align-items: baseline; gap: .6rem; padding: .55rem .9rem; border-top: 1px solid #eee; }
-        li:first-child { border-top: 0; }
-        li:hover { background: #fafafa; }
-        label { cursor: pointer; }
-        .title { font-weight: 600; }
-        .author { color: #777; font-size: .9rem; }
-        .row-actions { margin-left: auto; display: inline-flex; gap: .8rem; white-space: nowrap; font-size: .9rem; }
-        .empty { color: #777; padding: 1rem; border: 1px dashed #ccc; border-radius: 8px; }
-        a { color: #c00014; }
-    </style>
-</head>
-<body>
-    <h1>Střediskový zpěvník</h1>
-    <p class="sub">Vyberte písně a vygenerujte PDF.</p>
+{% extends "base.html" %}
+{% load songbook %}
+
+{% block title %}Písně — {{ SITE_NAME }}{% endblock %}
+
+{% block body %}
+<div class="page">
+    <div class="page-head">
+        <div>
+            <h1>Písně</h1>
+            <p class="subtitle">
+                {% if query or letter %}{{ paginator.count }} z {{ total_songs }} písní
+                {% else %}{{ total_songs }} {{ total_songs|czplural:"píseň,písně,písní" }} v knihovně{% endif %}
+                · vyberte, co chcete vytisknout
+            </p>
+        </div>
+        <div class="spacer"></div>
+        {% if user.is_authenticated %}
+        <a class="btn btn-primary" href="{% url 'songs:song_add' %}">+ Přidat píseň</a>
+        {% endif %}
+    </div>
+
+    {% comment %}GET form: search, sort and the letter index all round-trip through
+    the URL, so any view of the library is a shareable, bookmarkable link.{% endcomment %}
+    <div class="toolbar">
+        <form method="get" class="searchbar" data-filter-form role="search">
+            <div class="search-field">
+                <svg class="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.7"/>
+                    <path d="M13.2 13.2 17.5 17.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+                <label class="visually-hidden" for="q">Hledat v písních</label>
+                <input type="search" id="q" name="q" value="{{ query }}"
+                       placeholder="Hledat název, autora nebo text… (/)"
+                       autocomplete="off" spellcheck="false">
+                {% if query %}<button type="button" class="clear-search" data-clear-search
+                                      aria-label="Zrušit hledání">×</button>{% endif %}
+            </div>
+            <label class="visually-hidden" for="sort">Řazení</label>
+            <select name="sort" id="sort" class="sort-select">
+                <option value="title"{% if sort == 'title' %} selected{% endif %}>A → Ž</option>
+                <option value="-title"{% if sort == '-title' %} selected{% endif %}>Ž → A</option>
+                <option value="recent"{% if sort == 'recent' %} selected{% endif %}>Naposledy upravené</option>
+                <option value="created"{% if sort == 'created' %} selected{% endif %}>Naposledy přidané</option>
+            </select>
+            {% if letter %}<input type="hidden" name="letter" value="{{ letter }}">{% endif %}
+            <button type="submit" class="btn btn-outline">Hledat</button>
+        </form>
+
+        <nav class="alphabet" aria-label="Rejstřík podle písmene">
+            <a href="?{% if query %}q={{ query|urlencode }}&amp;{% endif %}sort={{ sort }}"
+               {% if not letter %}aria-current="true"{% endif %}>Vše</a>
+            {% for char in alphabet %}
+            <a href="?letter={{ char|urlencode }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}&amp;sort={{ sort }}"
+               class="{% if char not in available_initials %}is-empty{% endif %}"
+               {% if letter == char %}aria-current="true"{% endif %}>{{ char }}</a>
+            {% endfor %}
+        </nav>
+    </div>
 
     {% if songs %}
-    <form method="post" action="{% url 'songs:generate_pdf' %}">
-        {% csrf_token %}
-        <div class="toolbar">
-            <button type="submit" class="btn">Generovat PDF</button>
-            <button type="button" class="btn secondary" onclick="toggleAll(this)">Vybrat vše</button>
-            <label class="opt"><input type="checkbox" name="toc" value="1"> Obsah (table of contents)</label>
-            <a href="{% url 'songs:song_add' %}">+ Přidat píseň</a>
-            <a href="/admin/songs/song/">Spravovat písně</a>
-        </div>
-        <ul>
-            {% for song in songs %}
-            <li>
-                <input type="checkbox" name="songs" value="{{ song.pk }}" id="song{{ song.pk }}">
-                <label for="song{{ song.pk }}">
-                    <span class="title">{{ song.title }}</span>
-                    {% if song.author %}<span class="author">— {{ song.author }}</span>{% endif %}
-                </label>
-                <span class="row-actions">
-                    <a href="{% url 'songs:song_edit' song.pk %}">upravit</a>
-                    <a href="{% url 'songs:song_detail' song.pk %}">náhled →</a>
-                </span>
-            </li>
+    <div class="result-line">
+        <button type="button" class="btn btn-ghost btn-sm" data-selection-op="add_page">Vybrat stránku</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-selection-op="add_query">
+            Vybrat všech {{ paginator.count }} výsledků
+        </button>
+        <span class="spacer"></span>
+        <span>Strana {{ page_obj.number }} z {{ paginator.num_pages }}</span>
+    </div>
+
+    <ul class="song-list">
+        {% regroup songs by initial as letter_groups %}
+        {% if group_by_letter %}
+            {% for group in letter_groups %}
+            <li class="letter-head" aria-hidden="true">{{ group.grouper }}</li>
+            {% for song in group.list %}{% include "songs/_song_row.html" %}{% endfor %}
             {% endfor %}
-        </ul>
-    </form>
-    {% else %}
-    <p class="empty">Zatím tu nejsou žádné písně.
-        <a href="{% url 'songs:song_add' %}">Přidejte první píseň</a>.</p>
+        {% else %}
+            {% for song in songs %}{% include "songs/_song_row.html" %}{% endfor %}
+        {% endif %}
+    </ul>
+
+    {% if paginator.num_pages > 1 %}
+    <nav class="pagination" aria-label="Stránkování">
+        {% if page_obj.has_previous %}
+        <a href="{{ querystring }}{% if querystring %}&amp;{% else %}?{% endif %}page={{ page_obj.previous_page_number }}" rel="prev">‹ Předchozí</a>
+        {% endif %}
+        {% for num in paginator.get_elided_page_range %}
+            {% if num == paginator.ELLIPSIS %}<span class="gap">…</span>
+            {% elif num == page_obj.number %}<span class="current" aria-current="page">{{ num }}</span>
+            {% else %}<a href="{{ querystring }}{% if querystring %}&amp;{% else %}?{% endif %}page={{ num }}">{{ num }}</a>{% endif %}
+        {% endfor %}
+        {% if page_obj.has_next %}
+        <a href="{{ querystring }}{% if querystring %}&amp;{% else %}?{% endif %}page={{ page_obj.next_page_number }}" rel="next">Další ›</a>
+        {% endif %}
+    </nav>
     {% endif %}
 
-    <script>
-        function toggleAll(btn) {
-            const boxes = document.querySelectorAll('input[name="songs"]');
-            const anyUnchecked = Array.from(boxes).some(b => !b.checked);
-            boxes.forEach(b => b.checked = anyUnchecked);
-            btn.textContent = anyUnchecked ? 'Zrušit výběr' : 'Vybrat vše';
-        }
-    </script>
-</body>
-</html>
+    {% else %}
+    <div class="empty-state">
+        <span class="big" aria-hidden="true">🔎</span>
+        {% if query or letter %}
+        <p>Nic nenalezeno{% if query %} pro „{{ query }}“{% endif %}.</p>
+        <a class="btn btn-outline btn-sm" href="{% url 'songs:song_list' %}">Zobrazit všechny písně</a>
+        {% else %}
+        <p>Zatím tu nejsou žádné písně.</p>
+        {% if user.is_authenticated %}<a class="btn btn-primary btn-sm" href="{% url 'songs:song_add' %}">Přidat první píseň</a>
+        {% else %}<a class="btn btn-primary btn-sm" href="{% url 'accounts:login' %}">Přihlaste se a přidejte první</a>{% endif %}
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+
+{% comment %}The selection tray. It reflects the session-backed selection, so the
+count here covers songs picked on other pages and under other searches too.{% endcomment %}
+<div class="tray{% if selection_count %} is-open{% endif %}" data-tray
+     data-endpoint="{% url 'songs:selection_update' %}" data-count="{{ selection_count }}">
+    <span class="count"><b data-selection-count>{{ selection_count }}</b> vybráno</span>
+    <span class="divider" aria-hidden="true"></span>
+
+    <form method="post" action="{% url 'songs:generate_pdf' %}">
+        {% csrf_token %}
+        <input type="hidden" name="use_selection" value="1">
+        <label class="checkline"><input type="checkbox" name="toc" value="1" checked> Obsah</label>
+        <button type="submit" class="btn btn-primary btn-sm">Generovat PDF</button>
+    </form>
+
+    {% if collection_form %}
+    <form method="post" action="{% url 'songs:collection_add_selection' %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {{ collection_form.collection }}
+        <button type="submit" class="btn btn-outline btn-sm">Do sbírky</button>
+    </form>
+    {% elif user.is_authenticated %}
+    <a class="btn btn-outline btn-sm" href="{% url 'songs:collection_add' %}?from_selection=1">Uložit jako sbírku</a>
+    {% endif %}
+
+    <button type="button" class="btn btn-ghost btn-sm" data-selection-op="clear">Zrušit výběr</button>
+</div>
+{% endblock %}

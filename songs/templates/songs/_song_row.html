@@ -1,0 +1,26 @@
+{% comment %}One row of the song library. `song` plus `selected_ids` (a set of
+picked ids) from the enclosing view. The checkbox is named `songs` so a plain
+form post still works without JavaScript; with it, app.js mirrors each change
+into the session-backed selection.{% endcomment %}
+<li class="song-row{% if song.pk in selected_ids %} is-selected{% endif %}">
+    <label class="pick">
+        <input type="checkbox" name="songs" value="{{ song.pk }}"
+               {% if song.pk in selected_ids %}checked{% endif %}
+               aria-label="Vybrat {{ song.title }}">
+        <span class="names">
+            <span class="title">{{ song.title }}</span>
+            {% if song.author %}<span class="author">{{ song.author }}</span>{% endif %}
+            {% if song.image %}<span class="flags" title="Má obrázek">🖼</span>{% endif %}
+        </span>
+    </label>
+    <span class="row-actions">
+        <a class="btn btn-ghost btn-sm" href="{{ song.get_absolute_url }}">Náhled</a>
+        {% if user.is_authenticated %}
+        <a class="btn btn-ghost btn-sm" href="{% url 'songs:song_edit' song.pk %}">Upravit</a>
+        {% endif %}
+        {% if user.is_superuser %}
+        <a class="btn btn-ghost btn-sm row-delete" href="{% url 'songs:song_delete' song.pk %}"
+           aria-label="Smazat {{ song.title }}">Smazat</a>
+        {% endif %}
+    </span>
+</li>

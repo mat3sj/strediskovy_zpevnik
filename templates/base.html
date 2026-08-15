@@ -1,0 +1,57 @@
+{% load static %}<!DOCTYPE html>
+<html lang="cs" data-theme="{{ request.COOKIES.theme|default:'' }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>{% block title %}{{ SITE_NAME }}{% endblock %}</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🎸</text></svg>">
+    <link rel="stylesheet" href="{% static 'songs/app.css' %}">
+    {% block head %}{% endblock %}
+</head>
+<body>
+{% block header %}
+<header class="app-header">
+    <a class="brand" href="{% url 'songs:song_list' %}">
+        <span class="brand-mark" aria-hidden="true">♪</span>
+        <span class="brand-text">{{ SITE_NAME }}</span>
+    </a>
+
+    <nav class="nav" aria-label="Hlavní navigace">
+        <a href="{% url 'songs:song_list' %}"{% if nav == 'songs' %} aria-current="page"{% endif %}>Písně</a>
+        <a href="{% url 'songs:collection_list' %}"{% if nav == 'collections' %} aria-current="page"{% endif %}>Sbírky</a>
+        {% if user.is_authenticated %}
+        <a href="{% url 'songs:song_add' %}"{% if nav == 'add' %} aria-current="page"{% endif %}>Přidat</a>
+        {% endif %}
+    </nav>
+
+    <div class="header-end">
+        <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle
+                title="Přepnout světlý/tmavý režim" aria-label="Přepnout světlý/tmavý režim">◐</button>
+        {% if user.is_authenticated %}
+            {% if user.is_staff %}<a class="btn btn-ghost btn-sm" href="{% url 'admin:index' %}">Správa</a>{% endif %}
+            <span class="avatar" title="{{ user.email|default:user.username }}">{{ user.email|default:user.username|slice:':1' }}</span>
+            <form method="post" action="{% url 'accounts:logout' %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-ghost btn-sm">Odhlásit</button>
+            </form>
+        {% else %}
+            <a class="btn btn-ghost btn-sm" href="{% url 'accounts:login' %}">Přihlásit</a>
+            <a class="btn btn-primary btn-sm" href="{% url 'accounts:signup' %}">Registrace</a>
+        {% endif %}
+    </div>
+</header>
+{% endblock %}
+
+{% if messages %}
+<div class="messages" role="status" aria-live="polite">
+    {% for message in messages %}<div class="note note-{{ message.tags|default:'info' }}">{{ message }}</div>{% endfor %}
+</div>
+{% endif %}
+
+{% block body %}{% endblock %}
+
+<script src="{% static 'songs/app.js' %}" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

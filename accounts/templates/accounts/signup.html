@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Registrace — {{ SITE_NAME }}{% endblock %}
+
+{% block body %}
+<div class="auth-wrap">
+    <div class="auth-card">
+        <h1>Založit účet</h1>
+        <p class="lede">Stačí e-mail a heslo. Účet potřebujete na vlastní sbírky a přidávání písní.</p>
+
+        <form method="post">
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+            <div class="note note-err" style="margin-bottom:1rem">
+                {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+            </div>
+            {% endif %}
+
+            {% for field in form %}
+            <div class="field">
+                <label class="label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.help_text %}<div class="help">{{ field.help_text|safe }}</div>{% endif %}
+                {% if field.errors %}<ul class="field-errors">{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+            </div>
+            {% endfor %}
+
+            <button type="submit" class="btn btn-primary btn-lg">Vytvořit účet</button>
+        </form>
+
+        <p class="auth-alt">Už účet máte? <a href="{% url 'accounts:login' %}">Přihlaste se</a></p>
+    </div>
+</div>
+{% endblock %}

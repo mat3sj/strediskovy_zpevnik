@@ -1,2 +1,4 @@
-Django>=5.0
+Django>=6.0,<7.0
+django-environ>=0.11
 weasyprint>=61
+Pillow>=11

@@ -24,9 +24,13 @@ body {
     column-fill: auto;
 }
 
-/* --- Table of contents (optional, single column, songs start on a new page) - */
+/* --- Table of contents (optional, single column) ------------------------- */
+/* break-after: right makes the songs start on a recto (right-hand, odd) page,
+   so the table of contents always occupies a whole number of double-sided
+   sheets — a blank verso page is inserted when it would otherwise be odd. That
+   lets the printed contents be detached as complete sheets and moved to the end. */
 .toc {
-    break-after: page;
+    break-after: right;
 }
 
 .toc-title {

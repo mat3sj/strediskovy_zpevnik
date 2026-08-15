@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% load songbook static %}
+
+{% block title %}Smazat {{ song.title }} — {{ SITE_NAME }}{% endblock %}
+
+{% comment %}The preview below reuses the print stylesheet, so you can see exactly
+which song you are about to lose rather than trusting the title alone.{% endcomment %}
+{% block head %}<link rel="stylesheet" href="{% static 'songs/songbook.css' %}">{% endblock %}
+
+{% block body %}
+<div class="page narrow">
+    <div class="page-head">
+        <div>
+            <h1>Smazat píseň?</h1>
+            <p class="subtitle">Tuhle akci nelze vzít zpět.</p>
+        </div>
+    </div>
+
+    <div class="card card-pad">
+        <p style="margin-top:0">
+            Chystáte se nenávratně smazat
+            <b>{{ song.title }}</b>{% if song.author %} <span style="color:var(--text-muted)">— {{ song.author }}</span>{% endif %}.
+        </p>
+
+        {% if collections %}
+        <p class="note note-warn">
+            Píseň je v {{ collections|length }} {{ collections|length|czplural:"sbírce,sbírkách,sbírkách" }} —
+            odtud zmizí také:
+        </p>
+        <ul style="margin:.6rem 0 0;padding-left:1.2rem;color:var(--text-muted);font-size:.9rem">
+            {% for collection in collections %}
+            <li>{{ collection.name }} <span style="color:var(--text-faint)">({{ collection.owner.email|default:collection.owner.username }})</span></li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+
+        {% if song.image %}
+        <p class="note note-info" style="margin-top:.8rem">Smaže se i připojený obrázek.</p>
+        {% endif %}
+
+        <form method="post" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1.5rem">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-primary" style="background:var(--danger);border-color:var(--danger)">
+                Ano, smazat
+            </button>
+            <a class="btn btn-ghost" href="{{ song.get_absolute_url }}">Zrušit</a>
+        </form>
+    </div>
+
+    <div class="card card-pad" style="margin-top:1rem">
+        <h2 class="card-title">Náhled mazané písně</h2>
+        <div class="paper">
+            <div class="songs">
+                {% include "songs/_song_body.html" with entry=entry pdf=False %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

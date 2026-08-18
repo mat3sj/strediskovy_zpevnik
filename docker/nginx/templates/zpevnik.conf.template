@@ -1,0 +1,109 @@
+# nginx in front of gunicorn: TLS, the two file trees, and everything else
+# proxied to Django.
+#
+# ${DOMAIN} is substituted by the nginx image's own entrypoint at start-up (it
+# expands only the variables listed in the compose `environment:` block, so
+# nginx's own $host, $scheme and friends are left alone).
+
+# Anything arriving with a Host we do not serve — and an IP scan is always that —
+# is dropped without a reply, so Django never has to consider it.
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    return 444;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${DOMAIN};
+
+    # Certbot's http-01 challenge has to answer over plain HTTP even though
+    # everything else redirects, and it must be served from disk rather than
+    # passed to Django. This block is why renewal keeps working unattended.
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+
+    # TLS 1.2+ with forward secrecy only. No DHE ciphers, which is what lets this
+    # config work without generating a dhparam file first.
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # Song images are accepted up to SONG_IMAGE_MAX_UPLOAD_MB (25 MB); the extra
+    # 5 MB covers the multipart envelope. Raise both together or nginx will
+    # reject the upload with a 413 before Django can show its own error.
+    client_max_body_size 30m;
+
+    # HSTS is deliberately not set here: Django sends it (SECURE_HSTS_SECONDS),
+    # so there is one place to change the policy instead of two that can drift.
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    # Hashed filenames from ManifestStaticFilesStorage: a changed asset is a
+    # changed URL, so these can be cached forever and never revalidated.
+    location /static/ {
+        alias /srv/static/;
+        # One header, not two: `expires` would emit a Cache-Control of its own
+        # alongside this one, and the pair arrives at the browser as a single
+        # comma-joined mess.
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        access_log off;
+    }
+
+    # Uploaded song images. Django gives a replaced image a new filename, but not
+    # a content hash, so keep this short enough to recover from a manual swap.
+    location /media/ {
+        alias /srv/media/;
+        add_header Cache-Control "public, max-age=604800";
+        access_log off;
+    }
+
+    location / {
+        # Resolve `web` per request via Docker's embedded DNS, rather than once
+        # at start-up. `proxy_pass http://web:8000` would cache the container's
+        # address for the lifetime of the process, so the next
+        # `docker compose up -d --build` — which recreates web with a new IP but
+        # leaves nginx running — would 502 every request until nginx happened to
+        # reload. Going through a variable defers resolution to request time.
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        set $upstream http://web:8000;
+        proxy_pass $upstream;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # SECURE_PROXY_SSL_HEADER in prod.py reads exactly this header to learn
+        # the request came in over TLS. Drop it and Django sees plain HTTP,
+        # redirects to https, and the browser loops forever.
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_redirect off;
+
+        # Rendering the whole library takes minutes on a small droplet. Stay
+        # above gunicorn's own 180s timeout so a live render is never cut off by
+        # nginx first — gunicorn should be the one to decide it took too long.
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}

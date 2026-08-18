@@ -2,3 +2,5 @@ Django>=6.0,<7.0
 django-environ>=0.11
 weasyprint>=61
 Pillow>=11
+# WSGI server for the container; unused by runserver in development.
+gunicorn>=23

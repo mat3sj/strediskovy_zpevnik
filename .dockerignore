@@ -1,0 +1,36 @@
+# Keep the build context small and, above all, free of anything secret or local.
+# Everything the image needs is code, requirements.txt and the static sources.
+
+.git
+.gitignore
+.dockerignore
+
+# Secrets and local state — the container gets its configuration from the
+# environment at run time, never baked into the image.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local data. The deployed database and uploads live in Docker volumes.
+db.sqlite3
+db.sqlite3-*
+media/
+staticfiles/
+*.log
+
+# Local Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Editors and OS cruft
+.idea/
+.vscode/
+.DS_Store
+
+# Docs and deployment scaffolding that the running app never reads
+README.md
+docker-compose*.yml

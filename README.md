@@ -71,6 +71,9 @@ DJANGO_ENV=prod python manage.py check --deploy
 | `DATABASE_URL` | defaults to the local `db.sqlite3`; keeps real credentials out of the repo |
 | `SITE_NAME` | name in the header and page titles |
 | `SONG_IMAGE_MAX_EDGE`, `SONG_IMAGE_QUALITY`, `SONG_IMAGE_MAX_UPLOAD_MB` | upload normalization (see [Images](#images)) |
+| `DOMAIN`, `ACME_EMAIL` | the deployed hostname and the address Let's Encrypt warns |
+
+For running it on a server, see [Deployment](#deployment-docker-on-a-digitalocean-droplet).
 
 ## Accounts
 
@@ -241,6 +244,110 @@ selection, collections, and the JSON round trip — plus end-to-end PDF generati
 through the views. `zpevnik/tests.py` covers the settings layer itself: that prod
 refuses to start without its secrets, that dev survives without them, and that no
 tracked file carries a secret key.
+
+## Deployment (Docker on a DigitalOcean droplet)
+
+Three containers: **web** (gunicorn), **nginx** (TLS, and it serves `/static/` and
+`/media/` straight off the volumes), and **certbot** (renewal, in the background).
+State lives in Docker volumes, so rebuilding the image never touches the songs:
+
+| Volume | Holds | Irreplaceable? |
+| --- | --- | --- |
+| `sqlite-data` | the database, at `/data/db.sqlite3` | **yes — back it up** |
+| `media` | uploaded song images | **yes — back it up** |
+| `static` | collected assets, rebuilt on every start | no |
+| `certbot-conf` | certificates and the ACME account key | recoverable |
+
+A 1 GB / 1 vCPU droplet is enough to run this, but PDF rendering is the heaviest
+thing the app does and image builds are memory-hungry: on the smallest droplet add
+swap first (`fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile
+&& swapon /swapfile`, plus an `/etc/fstab` line). 2 GB is the comfortable choice.
+
+### First deploy
+
+```sh
+# On the droplet, as a non-root user in the docker group.
+# DigitalOcean's Docker marketplace image has docker + compose preinstalled.
+git clone git@github.com:mat3sj/strediskovy_zpevnik.git
+cd strediskovy_zpevnik
+
+cp .env.example .env
+docker run --rm python:3.13-slim python -c \
+  "import secrets, string; print(''.join(secrets.choice(string.ascii_letters + string.digits + '!@#%^&*(-_=+)') for _ in range(64)))"
+# Put that in DJANGO_SECRET_KEY, then fill in DJANGO_ALLOWED_HOSTS, DOMAIN and
+# ACME_EMAIL. DATABASE_URL stays empty — compose points it at the volume.
+nano .env
+```
+
+Point the domain's **A record at the droplet's IP and let it propagate** before
+the next step — the Let's Encrypt challenge is an HTTP request to that name, so it
+cannot succeed early. Then:
+
+```sh
+./docker/init-letsencrypt.sh --staging   # rehearse against the test CA first
+./docker/init-letsencrypt.sh            # the real certificate
+docker compose run --rm web python manage.py createsuperuser
+```
+
+The `--staging` rehearsal is worth the extra minute: the real endpoint allows only
+five failures per hostname per hour, and a wrong DNS record burns them fast.
+
+Open only what is needed — 22, 80 and 443 — with a DigitalOcean cloud firewall or
+`ufw`. Nothing else is published; gunicorn is reachable only from nginx on the
+private compose network.
+
+### Day to day
+
+```sh
+docker compose logs -f web            # gunicorn, with request timings
+docker compose ps                     # health of each container
+docker compose up -d --build          # deploy: rebuild and restart what changed
+docker compose run --rm web python manage.py <anything>
+```
+
+Deploying runs migrations and re-collects static automatically (see
+`docker/entrypoint.sh`), so `git pull && docker compose up -d --build` is the whole
+release procedure.
+
+### Backups
+
+The database is one file, but copying it while the app is writing can catch a torn
+WAL. SQLite's own backup API takes a consistent copy of a live database:
+
+```sh
+docker compose exec -T web python -c \
+  "import sqlite3; src = sqlite3.connect('/data/db.sqlite3'); \
+   dst = sqlite3.connect('/data/backup.sqlite3'); src.backup(dst); dst.close()"
+docker compose cp web:/data/backup.sqlite3 ./zpevnik-$(date +%F).sqlite3
+docker compose exec -T web rm /data/backup.sqlite3   # don't leave a second copy
+
+# Uploaded images
+docker run --rm -v zpevnik_media:/m -v "$PWD":/out alpine \
+  tar czf /out/media-$(date +%F).tar.gz -C /m .
+```
+
+There is also a logical backup that survives any schema change and is diffable:
+`docker compose run --rm web python manage.py export_songs -o /data/pisne.json`.
+DigitalOcean's own droplet snapshots cover the whole thing, and are the least
+effort — enable them.
+
+### Notes
+
+- **PDFs render in Latin Modern Roman on the server**, the first family in the
+  print stylesheet. Locally that name resolves to nothing and macOS falls back to
+  Georgia, so server PDFs look lighter and more bookish than the ones your Mac
+  makes. `brew install --cask font-latin-modern-roman` to see what the server
+  sees, or reorder the stack in `songs/static/songs/songbook.css`.
+- **Upload size is capped in two places.** nginx rejects bodies over 30 MB before
+  Django sees them; `SONG_IMAGE_MAX_UPLOAD_MB` (25) is the app's own limit. Raise
+  `client_max_body_size` in the nginx template alongside it or the app's error
+  message never gets a chance to appear.
+- **A slow PDF is a slow request.** gunicorn allows a render 180 s and nginx waits
+  300 s; both are in `docker/gunicorn.conf.py` and the nginx template. Workers are
+  recycled every ~200 requests to bound WeasyPrint's memory growth.
+- **Certificate renewal** is unattended: certbot checks twice a day and nginx
+  reloads every six hours to pick up a new one. Verify with
+  `docker compose run --rm --entrypoint certbot certbot certificates`.
 
 ## Project layout
 

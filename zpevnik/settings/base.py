@@ -131,6 +131,29 @@ DATABASES = {
     )
 }
 
+# SQLite is a perfectly good fit for a songbook — a handful of writers, no
+# reporting queries — but out of the box it serializes badly behind a multi-worker
+# server, where saving a song while someone renders a PDF raises "database is
+# locked". These three settings are what make it behave:
+#
+#   WAL          readers no longer block the writer, and vice versa. Without it a
+#                single long transaction stalls every other worker.
+#   IMMEDIATE    take the write lock when the transaction opens rather than at the
+#                first write. Django's default upgrades a read to a write halfway
+#                through, which SQLite can only resolve by failing one side.
+#   timeout      wait for a busy lock instead of giving up instantly.
+#
+# synchronous=NORMAL is the usual companion to WAL: an fsync per checkpoint
+# instead of per commit. A power cut can lose the last commits, never the file.
+if DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3":
+    DATABASES["default"].setdefault("OPTIONS", {}).update(
+        {
+            "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+            "transaction_mode": "IMMEDIATE",
+            "timeout": 15,
+        }
+    )
+
 
 # Authentication
 # Sign-in is by e-mail address, not username: EmailBackend looks the user up by a

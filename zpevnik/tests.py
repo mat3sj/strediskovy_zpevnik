@@ -7,10 +7,11 @@ import time: refuse to start, fall back safely, or read a value literally.
 
 import importlib
 import os
+import shutil
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
-from unittest import mock
+from unittest import mock, skipUnless
 
 from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase
@@ -161,6 +162,18 @@ class EnvironmentSelectionTests(SimpleTestCase):
         self.assertTrue(settings_pkg.DEBUG)
 
 
+def _is_a_git_checkout():
+    """Whether there is a working tree here to make assertions about.
+
+    Inside the container image there is not: .dockerignore drops .git precisely
+    so that no history — and no key once committed to it — is shipped, and the
+    image carries no git binary either. The class below asks questions only a
+    checkout can answer, so in the image it is moot rather than failing.
+    """
+    return (BASE_DIR / ".git").is_dir() and shutil.which("git") is not None
+
+
+@skipUnless(_is_a_git_checkout(), "not a git checkout (e.g. inside the container image)")
 class NoSecretsInTheRepoTests(SimpleTestCase):
     """The whole point: a public clone must not carry a usable secret."""
 
@@ -199,10 +212,17 @@ class NoSecretsInTheRepoTests(SimpleTestCase):
                 continue
             for line in text.splitlines():
                 stripped = line.strip()
-                if stripped.startswith("SECRET_KEY") and "=" in stripped:
-                    # An assignment is fine only if it reads from the environment.
-                    if "secret(" not in stripped and "env" not in stripped:
-                        offenders.append(f"{path.relative_to(BASE_DIR)}: {stripped}")
+                if not stripped.startswith("SECRET_KEY") or "=" not in stripped:
+                    continue
+                assigned = stripped.split("=", 1)[1]
+                # What must never be committed is a *literal* key, so the quote is
+                # the tell. An assignment with no string in it at all — dev.py's
+                # get_random_secret_key() — commits nothing; one that quotes a
+                # variable *name* to look it up is likewise reading, not storing.
+                if '"' not in assigned and "'" not in assigned:
+                    continue
+                if "secret(" not in stripped and "env" not in stripped:
+                    offenders.append(f"{path.relative_to(BASE_DIR)}: {stripped}")
         self.assertEqual(offenders, [], "a secret key is hard-coded in a tracked file")
 
     def test_the_example_env_ships_no_values_for_secrets(self):

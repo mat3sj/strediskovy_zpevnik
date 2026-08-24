@@ -263,13 +263,65 @@ thing the app does and image builds are memory-hungry: on the smallest droplet a
 swap first (`fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile
 && swapon /swapfile`, plus an `/etc/fstab` line). 2 GB is the comfortable choice.
 
-### First deploy
+### Getting the code onto the server
+
+Either clone it there (needs the commits pushed first):
+
+```sh
+ssh you@your-droplet
+git clone git@github.com:mat3sj/strediskovy_zpevnik.git /srv/zpevnik
+```
+
+…or push it straight from the laptop, which works with nothing committed:
+
+```sh
+rsync -avz --delete \
+  --exclude '.git' --exclude '.venv' --exclude '__pycache__' \
+  --exclude '.env' --exclude 'db.sqlite3*' --exclude 'media' --exclude 'staticfiles' \
+  ./ you@your-droplet:/srv/zpevnik/
+```
+
+`.env` is excluded on purpose. Make a fresh one on the server with its own key:
+the development key has sat on a laptop, and the local file also points
+`DJANGO_ENV` at dev. The local database and `media/` stay out too — the server
+keeps those in volumes, and copying over them would overwrite real songs.
+
+### Without a domain yet (plain HTTP)
+
+To confirm a deploy works before DNS exists, `docker-compose.http.yml` serves the
+site at `http://<server-ip>/` with no certificate:
+
+```sh
+cd /srv/zpevnik
+cp .env.example .env
+docker run --rm python:3.13-slim python -c \
+  "import secrets, string; print(''.join(secrets.choice(string.ascii_letters + string.digits + '!@#%^&*(-_=+)') for _ in range(64)))"
+nano .env      # DJANGO_SECRET_KEY, and DJANGO_ALLOWED_HOSTS=<the server's IP>
+
+docker compose -f docker-compose.http.yml up -d --build
+docker compose -f docker-compose.http.yml run --rm web python manage.py createsuperuser
+```
+
+`DJANGO_ALLOWED_HOSTS` must contain the IP you type in the browser, or Django
+answers 400 — it is the one value that differs from the TLS setup, which uses the
+hostname. `DOMAIN` and `ACME_EMAIL` can stay empty here.
+
+Passwords cross the wire in the clear in this mode, so it is a step on the way,
+not a destination. It relaxes exactly three things (secure cookies, the HTTPS
+redirect, HSTS) and nothing else. Both stacks share one set of volumes, so
+switching loses nothing:
+
+```sh
+docker compose -f docker-compose.http.yml down   # leaves the volumes alone
+./docker/init-letsencrypt.sh
+```
+
+### First deploy with TLS
 
 ```sh
 # On the droplet, as a non-root user in the docker group.
 # DigitalOcean's Docker marketplace image has docker + compose preinstalled.
-git clone git@github.com:mat3sj/strediskovy_zpevnik.git
-cd strediskovy_zpevnik
+cd /srv/zpevnik
 
 cp .env.example .env
 docker run --rm python:3.13-slim python -c \

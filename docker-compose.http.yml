@@ -1,0 +1,62 @@
+# Plain-HTTP stack: the songbook reachable at http://<server-ip>/, with no
+# domain and no certificate.
+#
+#   docker compose -f docker-compose.http.yml up -d --build
+#
+# For getting a deploy working, or running on a private network. It is not the
+# finished state: passwords cross the wire in the clear. Once a domain's A record
+# points at the server, switch to the TLS stack — same volumes, so the songs and
+# uploads carry straight over:
+#
+#   docker compose -f docker-compose.http.yml down
+#   ./docker/init-letsencrypt.sh
+#
+# Same project name as docker-compose.yml on purpose: that is what makes both
+# stacks address the one set of volumes.
+name: zpevnik
+
+services:
+  # Inherited from docker-compose.yml rather than repeated, so the build, the
+  # volumes, the healthcheck and DATABASE_URL cannot drift between the two
+  # stacks. Only what plain HTTP actually changes is listed here.
+  web:
+    extends:
+      file: docker-compose.yml
+      service: web
+    environment:
+      # Without this, every request redirects to an https:// URL that nothing is
+      # listening on, and the browser gives up after the loop.
+      DJANGO_SECURE_SSL_REDIRECT: "False"
+      # Never promise HSTS from a host you cannot yet serve over TLS: a browser
+      # remembers it for the full max-age and will refuse plain HTTP for that
+      # long — including to this same IP, after you have moved on.
+      DJANGO_SECURE_HSTS_SECONDS: "0"
+      # A secure cookie is not sent back over HTTP, so with these left on, login
+      # and every form post fail silently. See the comment in prod.py.
+      DJANGO_SESSION_COOKIE_SECURE: "False"
+      DJANGO_CSRF_COOKIE_SECURE: "False"
+
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "80:80"
+    volumes:
+      # The HTTP-only config: no certificate, no redirect, any Host.
+      - ./docker/nginx/templates-http:/etc/nginx/templates:ro
+      - ./docker/nginx/no-default-site.conf:/etc/nginx/conf.d/default.conf:ro
+      # nginx serves both trees; only the app writes them.
+      - static:/srv/static:ro
+      - media:/srv/media:ro
+    depends_on:
+      - web
+
+volumes:
+  sqlite-data:
+  media:
+  static:

@@ -34,8 +34,13 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool("DJANGO_HSTS_INCLUDE_SUBDOMAINS", defa
 SECURE_HSTS_PRELOAD = env.bool("DJANGO_HSTS_PRELOAD", default=False)
 
 # --- Cookies and headers ---------------------------------------------------
-SESSION_COOKIE_SECURE = True
-CSRF_COOKIE_SECURE = True
+# Secure by default, and only one situation justifies turning these off: reaching
+# the site by the server's IP address over plain HTTP, before a domain and a
+# certificate exist (docker-compose.http.yml does exactly this). A secure cookie
+# is never sent back over HTTP, so leaving them on in that case breaks login and
+# CSRF with no error at all — the form just bounces back, and nothing says why.
+SESSION_COOKIE_SECURE = env.bool("DJANGO_SESSION_COOKIE_SECURE", default=True)
+CSRF_COOKIE_SECURE = env.bool("DJANGO_CSRF_COOKIE_SECURE", default=True)
 SESSION_COOKIE_HTTPONLY = True
 X_FRAME_OPTIONS = "DENY"
 SECURE_CONTENT_TYPE_NOSNIFF = True

@@ -1,0 +1,52 @@
+# Plain HTTP, no certificate: for reaching the songbook by the droplet's IP
+# before a domain points at it. Used by docker-compose.http.yml.
+#
+# Anything typed into a browser over this is readable in transit, passwords
+# included — treat it as a way to confirm the deploy works, not as the finished
+# state. docker/init-letsencrypt.sh switches to TLS once DNS is ready.
+
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    # Any name, because there is no name yet — a bare IP address matches nothing
+    # else. Django's ALLOWED_HOSTS is what decides which Host values are real, so
+    # the droplet's IP has to be listed there.
+    server_name _;
+
+    # Song images are accepted up to SONG_IMAGE_MAX_UPLOAD_MB (25 MB); the extra
+    # 5 MB covers the multipart envelope.
+    client_max_body_size 30m;
+
+    location /static/ {
+        alias /srv/static/;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        access_log off;
+    }
+
+    location /media/ {
+        alias /srv/media/;
+        add_header Cache-Control "public, max-age=604800";
+        access_log off;
+    }
+
+    location / {
+        # Re-resolve `web` per request rather than caching its address for the
+        # life of the process, so recreating the app container does not leave
+        # nginx proxying to an IP that no longer exists.
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        set $upstream http://web:8000;
+        proxy_pass $upstream;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # Honest about the scheme: telling Django "https" here would make it set
+        # secure-only cookies that the browser then refuses to send back over
+        # plain HTTP, and logging in would silently never stick.
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_redirect off;
+
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}

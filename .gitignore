@@ -11,6 +11,8 @@ env/
 !.env.example
 *.pem
 *.key
+# Scratch notes: generated secret keys and server addresses get pasted here.
+poznamky.py
 
 # Django
 # The trailing glob matters now that SQLite runs in WAL mode: it writes

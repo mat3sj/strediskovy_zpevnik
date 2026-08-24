@@ -60,9 +60,15 @@ services:
       - "443:443"
     environment:
       # Substituted into the config template at start-up by the nginx image.
-      DOMAIN: ${DOMAIN:?set DOMAIN in .env, e.g. DOMAIN=zpevnik.example.cz}
+      # Not `${DOMAIN:?...}`: a compose-time requirement belongs to the whole
+      # file, and docker-compose.http.yml inherits this one through `extends`
+      # even though it serves no named host. 10-require-domain.sh checks it
+      # inside the container instead.
+      DOMAIN: ${DOMAIN:-}
     volumes:
       - ./docker/nginx/templates:/etc/nginx/templates:ro
+      # Fails fast, with an explanation, when DOMAIN is empty.
+      - ./docker/nginx/10-require-domain.sh:/docker-entrypoint.d/10-require-domain.sh:ro
       # Switches off the image's own welcome-page site, which would otherwise
       # answer anything addressed to `Host: localhost`.
       - ./docker/nginx/no-default-site.conf:/etc/nginx/conf.d/default.conf:ro

@@ -26,6 +26,8 @@ _MANAGED = (
     "DJANGO_DEBUG",
     "DJANGO_ALLOWED_HOSTS",
     "DJANGO_CSRF_TRUSTED_ORIGINS",
+    "DJANGO_SESSION_COOKIE_SECURE",
+    "DJANGO_CSRF_COOKIE_SECURE",
     "DATABASE_URL",
     "SITE_NAME",
 )
@@ -136,6 +138,24 @@ class ProdSettingsTests(SimpleTestCase):
         self.assertTrue(prod.SECURE_SSL_REDIRECT)
         self.assertGreater(prod.SECURE_HSTS_SECONDS, 0)
         self.assertEqual(prod.X_FRAME_OPTIONS, "DENY")
+
+    def test_secure_cookies_can_be_relaxed_for_the_plain_http_stack(self):
+        # docker-compose.http.yml serves the site by IP before a certificate
+        # exists, where a Secure cookie is never sent back and login silently
+        # fails. test_prod_is_locked_down above is the other half of this: the
+        # default stays Secure, so relaxing it has to be asked for.
+        prod = _reload(
+            "zpevnik.settings.prod",
+            DJANGO_SECRET_KEY="k",
+            DJANGO_ALLOWED_HOSTS="203.0.113.4",
+            DJANGO_SESSION_COOKIE_SECURE="False",
+            DJANGO_CSRF_COOKIE_SECURE="False",
+        )
+        self.assertFalse(prod.SESSION_COOKIE_SECURE)
+        self.assertFalse(prod.CSRF_COOKIE_SECURE)
+        # Still not negotiable, whatever the transport.
+        self.assertTrue(prod.SESSION_COOKIE_HTTPONLY)
+        self.assertFalse(prod.DEBUG)
 
     def test_weasyprint_logging_is_not_left_at_info(self):
         # One PDF export at INFO would bury a day of real log lines.

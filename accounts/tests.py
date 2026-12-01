@@ -9,6 +9,7 @@ import base64
 import hashlib
 import io
 import json
+import secrets
 import time
 from unittest import mock
 from urllib.error import HTTPError
@@ -126,15 +127,16 @@ class GoogleSignInTests(TestCase):
         self.assertIn("Vítej v zpěvníku!", self._messages(response))
 
     def test_an_existing_account_is_matched_by_address_ignoring_case(self):
+        password = secrets.token_urlsafe()
         existing = get_user_model().objects.create_user(
-            username="jana", email="Zpevak@Example.com", password="tajne-heslo-123"
+            username="jana", email="Zpevak@Example.com", password=password
         )
         response, _ = self._come_back(self._start(), email="zpevak@EXAMPLE.com")
 
         self.assertEqual(self._signed_in_user_id(), str(existing.pk))
         self.assertEqual(get_user_model().objects.count(), 1)
         existing.refresh_from_db()
-        self.assertTrue(existing.check_password("tajne-heslo-123"), "the password must keep working")
+        self.assertTrue(existing.check_password(password), "the password must keep working")
         self.assertIn("Přihlášeno přes Google.", self._messages(response))
 
     def test_the_code_is_exchanged_with_the_verifier_and_the_same_redirect_uri(self):

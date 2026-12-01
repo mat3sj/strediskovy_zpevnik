@@ -348,6 +348,32 @@ Open only what is needed — 22, 80 and 443 — with a DigitalOcean cloud firewa
 `ufw`. Nothing else is published; gunicorn is reachable only from nginx on the
 private compose network.
 
+### Sharing the droplet with other sites
+
+Only one program can listen on ports 80 and 443. When the droplet hosts other
+sites too, a shared Caddy on the host takes those ports, gets and renews the
+certificate for every site, and forwards each by hostname. The songbook then runs
+`docker-compose.proxied.yml`, which listens only on `127.0.0.1:8002` and has no
+certbot of its own:
+
+```sh
+# .env: DJANGO_ALLOWED_HOSTS=zpevnik.example.cz
+#       DJANGO_CSRF_TRUSTED_ORIGINS=https://zpevnik.example.cz
+docker compose -f docker-compose.http.yml down    # or plain `down` for the TLS stack
+docker compose -f docker-compose.proxied.yml up -d --build
+```
+
+and the shared Caddyfile gets a block for it:
+
+```
+zpevnik.example.cz {
+	reverse_proxy 127.0.0.1:8002
+}
+```
+
+Same volumes as the other stacks, so the songs and uploads carry over. Pass
+`-f docker-compose.proxied.yml` to every `docker compose` command below.
+
 ### Day to day
 
 ```sh

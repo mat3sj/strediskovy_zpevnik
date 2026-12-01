@@ -1,0 +1,46 @@
+# The songbook on a droplet it shares with other sites. A shared Caddy on the
+# host owns ports 80 and 443, gets and renews the certificate for every site, and
+# forwards this one to 127.0.0.1:8002. nginx here only serves the two file trees
+# and passes the rest to gunicorn.
+#
+#   docker compose -f docker-compose.proxied.yml up -d --build
+#
+# Same project name as the other two stacks, so all three address the one set of
+# volumes and switching between them keeps the songs and uploads. No certbot:
+# the certificate belongs to Caddy.
+name: zpevnik
+
+services:
+  # Inherited for the same reason as in docker-compose.http.yml: the build, the
+  # volumes, the healthcheck and DATABASE_URL cannot drift. Unlike the HTTP stack
+  # it keeps every HTTPS setting on, because visitors do arrive over HTTPS.
+  web:
+    extends:
+      file: docker-compose.yml
+      service: web
+
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      # Bound to loopback: only Caddy on the same host reaches this. Docker's
+      # published ports bypass ufw, so 0.0.0.0 would put plain HTTP on the
+      # internet whatever the firewall says.
+      - "127.0.0.1:8002:80"
+    volumes:
+      - ./docker/nginx/templates-proxied:/etc/nginx/templates:ro
+      - ./docker/nginx/no-default-site.conf:/etc/nginx/conf.d/default.conf:ro
+      - static:/srv/static:ro
+      - media:/srv/media:ro
+    depends_on:
+      - web
+
+volumes:
+  sqlite-data:
+  media:
+  static:

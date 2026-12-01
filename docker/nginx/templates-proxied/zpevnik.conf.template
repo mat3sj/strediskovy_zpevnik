@@ -1,0 +1,48 @@
+# Behind the shared Caddy on the droplet, which terminates TLS for every site
+# there and forwards this one to 127.0.0.1:8002. Used by
+# docker-compose.proxied.yml.
+
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    # Caddy has already picked this site by its hostname, and Django's
+    # ALLOWED_HOSTS checks the Host again.
+    server_name _;
+
+    # Song images are accepted up to SONG_IMAGE_MAX_UPLOAD_MB (25 MB); the extra
+    # 5 MB covers the multipart envelope. Caddy sets no limit of its own.
+    client_max_body_size 30m;
+
+    location /static/ {
+        alias /srv/static/;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        access_log off;
+    }
+
+    location /media/ {
+        alias /srv/media/;
+        add_header Cache-Control "public, max-age=604800";
+        access_log off;
+    }
+
+    location / {
+        # Re-resolve `web` per request, so recreating the app container does not
+        # leave nginx proxying to an address that no longer exists.
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        set $upstream http://web:8000;
+        proxy_pass $upstream;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # The scheme the visitor used, as Caddy reports it. nginx's own $scheme
+        # is always http here, and passing that on would make Django redirect
+        # every request to https, straight back to itself, forever.
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_redirect off;
+
+        # Stay above gunicorn's 180s timeout so a long PDF render is never cut
+        # off by nginx first.
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}

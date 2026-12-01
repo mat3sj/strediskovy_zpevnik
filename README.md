@@ -84,6 +84,29 @@ sign-up derives a hidden username from the address. `ModelBackend` stays
 configured behind it so the Django admin's own username form and existing
 `createsuperuser` accounts keep working.
 
+### Sign in with Google
+
+Optional. With `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set, the sign-in and
+sign-up pages get a **Pokračovat přes Google** button; with both empty it is not
+shown, and setting only one stops the app at start-up. To get the pair, create an
+OAuth client in Google Cloud Console (*APIs & Services → Credentials → Create
+OAuth client ID → Web application*) with the redirect URI
+
+```
+https://<your host>/ucet/prihlaseni/google/callback/
+```
+
+plus `http://localhost:8000/ucet/prihlaseni/google/callback/` for development, and
+publish the consent screen so people outside the test-user list can sign in.
+
+The e-mail address links a Google sign-in to an account, the same as the password
+login does: an existing account with that address (any letter case) is signed in
+and keeps its password; a new address gets a new account without one. Only
+addresses Google has verified are accepted, and an address shared by two accounts
+is refused rather than guessed at. The flow is `accounts/google.py`, standard
+library only: the module docstring says what `state`, PKCE and `nonce` each guard
+against, and why the ID token's signature need not be checked.
+
 Browsing songs and generating PDFs are public. Adding, editing and collections
 require an account. **Deleting a song is superuser-only** — songs are shared, so
 removing one empties it out of every user's collections; a signed-in non-superuser

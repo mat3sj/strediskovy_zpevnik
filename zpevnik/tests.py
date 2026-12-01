@@ -30,6 +30,8 @@ _MANAGED = (
     "DJANGO_CSRF_COOKIE_SECURE",
     "DATABASE_URL",
     "SITE_NAME",
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
 )
 
 
@@ -99,6 +101,19 @@ class SecretReadingTests(SimpleTestCase):
         with _environment(DJANGO_ALLOWED_HOSTS="a.cz, b.cz ,, c.cz"):
             base = _load("zpevnik.settings.base")
             self.assertEqual(base.env_list("DJANGO_ALLOWED_HOSTS"), ["a.cz", "b.cz", "c.cz"])
+
+    def test_google_sign_in_takes_both_credentials_or_neither(self):
+        for only in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"):
+            with self.subTest(only=only), _environment(**{only: "x"}):
+                with self.assertRaisesMessage(ImproperlyConfigured, "GOOGLE_CLIENT_SECRET"):
+                    _load("zpevnik.settings.base")
+        with _environment(GOOGLE_CLIENT_ID="id", GOOGLE_CLIENT_SECRET="$ecret"):
+            base = _load("zpevnik.settings.base")
+            # The secret is read literally, like the Django key.
+            self.assertEqual((base.GOOGLE_CLIENT_ID, base.GOOGLE_CLIENT_SECRET), ("id", "$ecret"))
+        with _environment():
+            base = _load("zpevnik.settings.base")
+            self.assertEqual((base.GOOGLE_CLIENT_ID, base.GOOGLE_CLIENT_SECRET), ("", ""))
 
 
 class DevSettingsTests(SimpleTestCase):
@@ -248,5 +263,5 @@ class NoSecretsInTheRepoTests(SimpleTestCase):
     def test_the_example_env_ships_no_values_for_secrets(self):
         text = (BASE_DIR / ".env.example").read_text(encoding="utf-8")
         for line in text.splitlines():
-            if line.startswith(("DJANGO_SECRET_KEY", "DATABASE_URL")):
+            if line.startswith(("DJANGO_SECRET_KEY", "DATABASE_URL", "GOOGLE_CLIENT_SECRET")):
                 self.assertRegex(line, r"=\s*$", f"{line!r} must be left blank")

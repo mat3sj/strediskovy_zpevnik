@@ -28,6 +28,8 @@
             <button type="submit" class="btn btn-primary btn-lg">Přihlásit se</button>
         </form>
 
+        {% include "accounts/_google_button.html" %}
+
         <p class="auth-alt">Nemáte účet? <a href="{% url 'accounts:signup' %}">Zaregistrujte se</a></p>
     </div>
 </div>

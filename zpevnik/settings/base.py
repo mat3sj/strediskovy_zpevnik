@@ -169,6 +169,16 @@ LOGIN_URL = "accounts:login"
 LOGIN_REDIRECT_URL = "songs:song_list"
 LOGOUT_REDIRECT_URL = "songs:song_list"
 
+# Sign in with Google (accounts/google.py). With both empty the button is simply
+# not shown; with only one set the configuration is half done, which is refused
+# here rather than discovered as an error page halfway through a sign-in.
+GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="").strip()
+GOOGLE_CLIENT_SECRET = secret("GOOGLE_CLIENT_SECRET", default="")
+if bool(GOOGLE_CLIENT_ID) != bool(GOOGLE_CLIENT_SECRET):
+    raise ImproperlyConfigured(
+        "Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET for Google sign-in, or neither."
+    )
+
 
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators

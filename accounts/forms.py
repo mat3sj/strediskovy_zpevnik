@@ -7,6 +7,21 @@ from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from .backends import email_is_taken
 
 
+def unique_username(email):
+    """A free ``auth.User`` username derived from *email*'s local part.
+
+    ``auth.User`` still requires a unique username, but nobody ever types it, so
+    it is made up from the address and de-duplicated with a numeric suffix.
+    """
+    User = get_user_model()
+    base = "".join(c for c in email.split("@")[0] if c.isalnum() or c in "._-")[:140] or "user"
+    candidate, n = base, 1
+    while User._default_manager.filter(username=candidate).exists():
+        n += 1
+        candidate = f"{base}{n}"
+    return candidate
+
+
 class EmailAuthenticationForm(AuthenticationForm):
     """Django's login form with the username field relabelled as an e-mail.
 
@@ -39,9 +54,8 @@ class EmailAuthenticationForm(AuthenticationForm):
 class EmailSignupForm(UserCreationForm):
     """Create an account from an e-mail + password; no username is asked for.
 
-    ``auth.User`` still requires a unique username, so one is derived from the
-    address' local part and de-duplicated with a numeric suffix. The user never
-    sees it — every later login goes through the e-mail.
+    The username ``auth.User`` requires comes from :func:`unique_username`. The
+    user never sees it — every later login goes through the e-mail.
     """
 
     email = forms.EmailField(
@@ -75,19 +89,10 @@ class EmailSignupForm(UserCreationForm):
             raise forms.ValidationError("Účet s tímto e-mailem už existuje.")
         return email
 
-    def _unique_username(self, email):
-        User = get_user_model()
-        base = "".join(c for c in email.split("@")[0] if c.isalnum() or c in "._-")[:140] or "user"
-        candidate, n = base, 1
-        while User._default_manager.filter(username=candidate).exists():
-            n += 1
-            candidate = f"{base}{n}"
-        return candidate
-
     def save(self, commit=True):
         user = super().save(commit=False)
         user.email = self.cleaned_data["email"]
-        user.username = self._unique_username(user.email)
+        user.username = unique_username(user.email)
         if commit:
             user.save()
         return user

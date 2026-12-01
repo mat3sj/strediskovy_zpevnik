@@ -28,6 +28,8 @@
             <button type="submit" class="btn btn-primary btn-lg">Vytvořit účet</button>
         </form>
 
+        {% include "accounts/_google_button.html" %}
+
         <p class="auth-alt">Už účet máte? <a href="{% url 'accounts:login' %}">Přihlaste se</a></p>
     </div>
 </div>

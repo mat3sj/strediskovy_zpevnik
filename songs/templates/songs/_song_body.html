@@ -13,7 +13,7 @@ so both show identical parsing/alignment.{% endcomment %}
             </span>
         </div>
         {% for stanza in entry.parsed.stanzas %}
-        <div class="stanza {{ stanza.kind }}{% if stanza.number %} numbered{% endif %}">
+        <div class="stanza {{ stanza.kind }}{% if stanza.number %} numbered{% if stanza.lines.0.has_chords %} chords-first{% endif %}{% endif %}">
             {% comment %}The verse number sits in a fixed gutter beside the lines
             (not inside the first line), so a long/ wrapping first line stays
             aligned with the rest of the verse instead of dropping below the
@@ -30,7 +30,7 @@ so both show identical parsing/alignment.{% endcomment %}
             {% else %}
             <div class="line{% if forloop.first %} first{% endif %}">
                 {% if forloop.first and stanza.label %}<span class="chorus-label">{{ stanza.label }}</span>{% endif %}
-                {% for seg in line.segments %}<span class="seg">{% if line.has_chords %}<span class="chord">{{ seg.chord|default:"" }}</span>{% endif %}<span class="txt">{{ seg.text }}</span></span>{% endfor %}
+                {% for seg in line.segments %}<span class="seg{% if not seg.text %} bare{% endif %}">{% if line.has_chords %}<span class="chord">{{ seg.chord|default:"" }}</span>{% endif %}<span class="txt">{{ seg.text }}</span></span>{% endfor %}
             </div>
             {% endif %}
             {% endspaceless %}

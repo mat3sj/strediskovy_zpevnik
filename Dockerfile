@@ -19,12 +19,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # text-shaping stack WeasyPrint needs. Pillow ships manylinux wheels with its
 # own libjpeg/libwebp, so no image libraries or compilers are needed here.
 #
+# libharfbuzz-subset0 lets WeasyPrint cut each embedded font down to the glyphs
+# the book uses with HarfBuzz. Without it, it falls back to fontTools, which is
+# slower, warns on every render, and is going away in a future WeasyPrint.
+#
 # fonts-lmodern provides "Latin Modern Roman", the first family in
 # songs/static/songs/songbook.css, with the full Czech diacritic set.
 # fonts-liberation backs up the "Times New Roman" fallback, and DejaVu catches
 # any glyph the other two lack so nothing ever renders as a tofu box.
 RUN apt-get update && apt-get install --no-install-recommends -y \
         libpangoft2-1.0-0 \
+        libharfbuzz-subset0 \
         fonts-lmodern \
         fonts-liberation \
         fonts-dejavu-core \

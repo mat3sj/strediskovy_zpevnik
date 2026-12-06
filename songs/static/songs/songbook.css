@@ -155,15 +155,15 @@ body {
 /* A numbered verse lays its number in a fixed gutter to the left of the lines,
    so every line of the verse (including a long first line that wraps) aligns at
    the same left edge. A verse whose number is written inline in the lyrics is
-   not "numbered" and stays flush-left. */
+   not "numbered" and stays flush-left.
+   The gutter is padding with the number positioned in it, not a flex row:
+   WeasyPrint lays flex containers out many times over, and a flex row around
+   every verse (whose lines hold flex items of their own) made rendering a
+   songbook take minutes. */
 .stanza.verse.numbered {
-    display: flex;
-    align-items: baseline;  /* the number sits on the first line's baseline */
-}
-
-.stanza-body {
-    flex: 1 1 auto;
-    min-width: 0;  /* let the lines wrap within the column instead of overflowing */
+    position: relative;
+    /* The width the gutter always had: lyrics start where they used to. */
+    padding-left: 1.8em;
 }
 
 /* Choruses: vertical rule down the left edge, no verse number. */
@@ -173,41 +173,60 @@ body {
 }
 
 .verse-num {
-    flex: 0 0 auto;
-    min-width: 1.4em;
-    margin-right: 0.2em;
+    position: absolute;
+    top: 0;
+    left: 0;
     font-weight: normal;
 }
 
+/* The number sits on the baseline of the verse's first row: its chord row when
+   the first line has chords, otherwise its lyric. A chord is smaller type than
+   the number, so then the lines drop by the difference between the two
+   baselines and the number lines up with the chords.
+   Shifted, not padded: the verse keeps its height, eating into the gap below it,
+   exactly as the book has always been laid out (and broken into pages). */
+.stanza.verse.numbered.chords-first > .stanza-body {
+    position: relative;
+    top: 0.1386em;
+}
+
 .chorus-label {
+    display: inline-block;
+    vertical-align: bottom;  /* on the lyric row, like the segments below */
     margin-right: 0.4em;
     font-weight: bold;
 }
 
 /* --- A single rendered line ---------------------------------------------- */
-/* Flex row: whitespace-only text nodes between segments are ignored, so the
-   segments butt directly together and the spacing comes only from the lyric
-   text itself (which is preserved with white-space: pre-wrap).
-   flex-wrap: wrap keeps a too-long line inside its column by wrapping it onto a
-   second visual row (breaking between whole chord+lyric segments, so the chords
-   stay aligned over their syllables) instead of overflowing into the next
-   column. A wrapped row starts at the line's left edge. */
+/* A line is a row of inline blocks, one per chord+lyric segment. The template
+   renders them without whitespace in between (spaceless), so the segments butt
+   directly together and the spacing comes only from the lyric text itself
+   (which is preserved with white-space: pre-wrap).
+   A too-long line wraps between whole segments onto a second visual row, so the
+   chords stay aligned over their syllables instead of overflowing into the next
+   column. A wrapped row starts at the line's left edge.
+   Inline blocks rather than flexbox on purpose: this is the bulk of every page,
+   and WeasyPrint lays nested flex containers out many times over, which made a
+   songbook of a few dozen songs take minutes to render. */
 .line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
+    display: block;
 }
 
 /* Each chord+lyric pair is a vertical stack, so its width is the wider of the
    chord and the lyric fragment and a wide chord never overlaps the next one.
-   min-width: 0 lets a segment shrink below its content width so a single very
-   long segment (e.g. a whole chord-less lyric line, which the parser emits as
-   one segment) can wrap internally instead of spilling past the column. */
+   Segments sit on a shared bottom edge, so lyrics line up even where a segment
+   has no chord. max-width lets a single very long segment (e.g. a whole
+   chord-less lyric line, which the parser emits as one segment) wrap internally
+   instead of spilling past the column. */
 .seg {
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    min-width: 0;
+    display: inline-block;
+    vertical-align: bottom;
+    max-width: 100%;
+}
+
+.seg > .chord,
+.seg > .txt {
+    display: block;
 }
 
 .chord {
@@ -218,6 +237,12 @@ body {
     line-height: 1.15;
     color: #c00014;
     white-space: pre;
+}
+
+/* A chord over no lyric (a run of chords closing a line) gets more room, so
+   the chords read as separate chords rather than one word. */
+.seg.bare > .chord {
+    padding-right: 0.8em;
 }
 
 .txt {
@@ -235,8 +260,11 @@ body {
 /* Chords, section labels ("Intro:"), separators and repeat marks laid out
    inline on one baseline (an intro/interlude/"Em D G 4x"), rather than chords
    stacked above a lyric. font-size matches the stacked .chord above so a chord
-   is the same size wherever it appears. */
+   is the same size wherever it appears. A flat flex row of plain spans is cheap
+   to lay out, unlike the nested rows of lyric lines. */
 .line.progression {
+    display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: 0 0.5em;
     margin: 0.4mm 0 1.4mm;

@@ -1,6 +1,7 @@
 import io
 import itertools
 import json
+import re
 import tempfile
 from pathlib import Path
 
@@ -477,36 +478,40 @@ class SongbookLayoutTests(SimpleTestCase):
 
         return weasyprint.CSS(filename=finders.find("songs/songbook.css"))
 
+    def _html(self, entries, include_toc=False):
+        from django.template.loader import render_to_string
+
+        return render_to_string(
+            "songs/songbook_pdf.html", {"entries": entries, "include_toc": include_toc, "pdf": True}
+        )
+
+    def _render(self, html):
+        import weasyprint
+
+        return weasyprint.HTML(string=html).render(stylesheets=[self._stylesheet()])
+
     def test_spacer_inserted_before_two_column_song_in_right_column(self):
-        from songs.views import _layout_with_spacers
+        from songs import pdf
 
         # A short song fills column 1; the long song (clearly > 1 column) would
         # otherwise start in column 2 and straddle the page — a spacer prevents that.
-        entries = [self._entry(1, 1), self._entry(2, 30)]
-        flow = _layout_with_spacers(entries, self._stylesheet())
-        kinds = ["spacer" if item.get("spacer") else item["number"] for item in flow]
-        self.assertEqual(kinds, [1, "spacer", 2])
+        html = pdf.place_spacers(self._html([self._entry(1, 1), self._entry(2, 30)]), self._stylesheet())
+        kinds = [song_id or "spacer" for song_id in re.findall(r'id="(song-\d+)"|class="song spacer"', html)]
+        self.assertEqual(kinds, ["song-1", "spacer", "song-2"])
+        self.assertNotIn(pdf.SLOT, html)
 
     def test_short_songs_get_no_spacers(self):
-        from songs.views import _layout_with_spacers
+        from songs import pdf
 
-        entries = [self._entry(i, 2) for i in range(1, 5)]
-        flow = _layout_with_spacers(entries, self._stylesheet())
-        self.assertFalse(any(item.get("spacer") for item in flow))
+        html = pdf.place_spacers(self._html([self._entry(i, 2) for i in range(1, 5)]), self._stylesheet())
+        self.assertNotIn(pdf.SPACER, html)
 
-    def _pages_of(self, flow, stylesheet, song_id):
-        import weasyprint
-        from django.template.loader import render_to_string
+    def _pages_of(self, html, song_id):
+        from songs import pdf
 
-        from songs import views
-
-        html = render_to_string(
-            "songs/songbook_pdf.html", {"entries": flow, "include_toc": False, "pdf": True}
-        )
-        doc = weasyprint.HTML(string=html).render(stylesheets=[stylesheet])
         pages = set()
-        for page_index, page in enumerate(doc.pages):
-            for box in views._iter_boxes(page._page_box):
+        for page_index, page in enumerate(self._render(html).pages):
+            for box in pdf.iter_boxes(page._page_box):
                 element = getattr(box, "element", None)
                 if getattr(box, "element_tag", None) == "section" and element is not None \
                         and element.get("id") == song_id:
@@ -516,35 +521,38 @@ class SongbookLayoutTests(SimpleTestCase):
     def test_two_column_song_never_splits_across_pages(self):
         # Regression for a two-column song that would start in the right column:
         # after spacer placement it must sit whole on one page, not spill over.
-        from songs.views import _layout_with_spacers
+        from songs import pdf
 
-        stylesheet = self._stylesheet()
         entries = [self._entry(1, 1), self._entry(2, 30)]  # short, then a 2-column song
-        flow = _layout_with_spacers(entries, stylesheet)
-        self.assertEqual(len(self._pages_of(flow, stylesheet, "song-2")), 1)
+        html = pdf.place_spacers(self._html(entries), self._stylesheet())
+        self.assertEqual(len(self._pages_of(html, "song-2")), 1)
 
     def test_measurement_reports_actual_column_counts(self):
-        from songs.views import _measure_song_columns
+        from songs import pdf
 
-        columns = _measure_song_columns([self._entry(1, 1), self._entry(2, 30)], self._stylesheet())
+        columns = pdf.measure_song_columns(
+            self._html([self._entry(1, 1), self._entry(2, 30)]), self._stylesheet()
+        )
         self.assertEqual(columns[0], 1)          # a one-stanza song is one column
         self.assertGreaterEqual(columns[1], 2)   # a 30-stanza song spans two
+
+    def test_render_returns_a_pdf(self):
+        from django.contrib.staticfiles import finders
+
+        from songs import pdf
+
+        html = self._html([self._entry(1, 1), self._entry(2, 30)], include_toc=True)
+        book = pdf.render(html, finders.find("songs/songbook.css"), page_numbers=True)
+        self.assertTrue(book.startswith(b"%PDF"))
 
     def _page_kinds_with_toc(self, entries):
         """Render *entries* with a table of contents; classify each page as
         'toc' / 'song' / 'blank'."""
-        import weasyprint
-        from django.template.loader import render_to_string
+        from songs import pdf
 
-        from songs import views
-
-        html = render_to_string(
-            "songs/songbook_pdf.html", {"entries": entries, "include_toc": True, "pdf": True}
-        )
-        doc = weasyprint.HTML(string=html).render(stylesheets=[self._stylesheet()])
         kinds = []
-        for page in doc.pages:
-            tags = {getattr(b, "element_tag", None) for b in views._iter_boxes(page._page_box)}
+        for page in self._render(self._html(entries, include_toc=True)).pages:
+            tags = {getattr(b, "element_tag", None) for b in pdf.iter_boxes(page._page_box)}
             kinds.append("toc" if "nav" in tags else ("song" if "section" in tags else "blank"))
         return kinds
 
@@ -559,18 +567,11 @@ class SongbookLayoutTests(SimpleTestCase):
         self.assertEqual(first_song % 2, 1)           # recto / odd page
 
     def test_no_toc_means_no_leading_blank_page(self):
-        import weasyprint
-        from django.template.loader import render_to_string
+        from songs import pdf
 
-        from songs import views
-
-        entries = [self._entry(1, 1)]
-        html = render_to_string(
-            "songs/songbook_pdf.html", {"entries": entries, "include_toc": False, "pdf": True}
-        )
-        doc = weasyprint.HTML(string=html).render(stylesheets=[self._stylesheet()])
+        doc = self._render(self._html([self._entry(1, 1)]))
         # The very first page carries a song — no forced blank when there is no TOC.
-        tags = {getattr(b, "element_tag", None) for b in views._iter_boxes(doc.pages[0]._page_box)}
+        tags = {getattr(b, "element_tag", None) for b in pdf.iter_boxes(doc.pages[0]._page_box)}
         self.assertIn("section", tags)
 
 
@@ -605,6 +606,17 @@ class ViewTests(TestCase):
     def test_generate_pdf_without_selection_is_rejected(self):
         response = self.client.post(reverse("songs:generate_pdf"), {})
         self.assertEqual(response.status_code, 400)
+
+    def test_generate_pdf_while_another_renders_is_refused(self):
+        import threading
+        from unittest import mock
+
+        from songs import views
+
+        busy = threading.Semaphore(0)  # another book holds the only slot
+        with mock.patch.object(views, "_pdf_slot", busy), mock.patch.object(views, "PDF_QUEUE_SECONDS", 0):
+            response = self.client.post(reverse("songs:generate_pdf"), {"songs": [str(self.song.pk)]})
+        self.assertEqual(response.status_code, 503)
 
     def test_generate_pdf_with_toc(self):
         response = self.client.post(

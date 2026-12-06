@@ -75,7 +75,7 @@ body {
     break-inside: avoid-page;
 }
 
-/* An empty column-filler the view drops in before a two-column song so the song
+/* An empty column-filler songs.pdf drops in before a two-column song so the song
    starts in the left column of a page and never straddles a page boundary. It
    consumes its column (via break-before: column above) but shows nothing. */
 .song.spacer {

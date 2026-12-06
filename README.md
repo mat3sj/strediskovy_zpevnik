@@ -443,9 +443,11 @@ effort — enable them.
   Django sees them; `SONG_IMAGE_MAX_UPLOAD_MB` (25) is the app's own limit. Raise
   `client_max_body_size` in the nginx template alongside it or the app's error
   message never gets a chance to appear.
-- **A slow PDF is a slow request.** gunicorn allows a render 180 s and nginx waits
-  300 s; both are in `docker/gunicorn.conf.py` and the nginx template. Workers are
-  recycled every ~200 requests to bound WeasyPrint's memory growth.
+- **A PDF renders in a child process of its own** (`songs/pdf.py`), one book at a
+  time, so the gunicorn worker never loads WeasyPrint and stays small. A book may
+  take 240 s and wait 45 s for another to finish (`songs/views.py`), which keeps
+  it under nginx's 300 s in the nginx template. Past that the visitor gets a
+  message asking for fewer songs.
 - **Certificate renewal** is unattended: certbot checks twice a day and nginx
   reloads every six hours to pick up a new one. Verify with
   `docker compose run --rm --entrypoint certbot certbot certificates`.

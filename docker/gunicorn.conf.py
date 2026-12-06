@@ -1,32 +1,36 @@
 """Gunicorn configuration, tuned around the fact that this app renders PDFs.
 
 Generating a songbook is not a typical web request: WeasyPrint lays out every
-page synchronously, holding the worker for seconds, and a few hundred songs is
-both slow and memory-hungry. Every value here follows from that.
+page, which takes seconds to minutes and a lot of memory. That work happens in a
+child process (see songs.pdf), so a worker stays small and only waits for it.
+Every value here follows from that.
 """
 
 import os
 
 bind = "0.0.0.0:8000"
 
-# Sync workers, deliberately. WeasyPrint is CPU-bound C code, so async workers
-# would buy nothing and threads would contend on the GIL. Two per core leaves
-# one rendering a PDF while another still serves the library. Override with
-# WEB_CONCURRENCY on a larger droplet.
-workers = int(os.environ.get("WEB_CONCURRENCY", 3))
-worker_class = "sync"
+# One worker with a few threads. The site is mostly idle, and every extra worker
+# is another copy of Django held in memory for nothing. A thread waiting for a
+# PDF child process holds no GIL, so the other threads go on serving the library
+# meanwhile. Override with WEB_CONCURRENCY and GUNICORN_THREADS if it ever gets
+# busy.
+workers = int(os.environ.get("WEB_CONCURRENCY", 1))
+worker_class = "gthread"
+threads = int(os.environ.get("GUNICORN_THREADS", 4))
 
-# The default 30s kills a large songbook mid-render and returns a 502. Three
-# minutes is generous enough for the whole library on the smallest droplet.
+# With threads, this is how long the worker may go without checking in, not how
+# long a request may take: a long PDF render is limited in songs.views instead.
+# Well above the default 30 s, so a worker starved of CPU by a render is not
+# killed.
 timeout = 180
 graceful_timeout = 30
 
 # A dropped connection during a slow render should not become a dead worker.
 keepalive = 5
 
-# Recycle workers periodically: a long-lived process that has rendered hundreds
-# of documents holds on to a lot of memory, which matters on a 1 GB droplet. The
-# jitter stops every worker retiring on the same request.
+# Recycle the worker now and then, so any slow leak never adds up on a 1 GB
+# droplet. The jitter stops several workers retiring on the same request.
 max_requests = 200
 max_requests_jitter = 50
 

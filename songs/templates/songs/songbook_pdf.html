@@ -8,17 +8,19 @@
 {% if include_toc %}
 <nav class="toc">
     <h1 class="toc-title">Obsah</h1>
-    {% for entry in entries %}{% if not entry.spacer %}
+    {% for entry in entries %}
     <a class="toc-entry" href="#song-{{ entry.number }}">
         <span class="toc-num">{{ entry.number }}.</span>
         <span class="toc-name">{{ entry.song.title }}</span>
         <span class="toc-fill"></span>
     </a>
-    {% endif %}{% endfor %}
+    {% endfor %}
 </nav>
 {% endif %}
 <div class="songs">
-    {% for entry in entries %}{% if entry.spacer %}<section class="song spacer" aria-hidden="true"></section>{% else %}{% include "songs/_song_body.html" %}{% endif %}{% endfor %}
+    {% comment %}Between every two songs a slot, which songs.pdf fills with a
+    spacer or nothing once it knows how many columns each song takes.{% endcomment %}
+    {% for entry in entries %}{% if not forloop.first %}<!--column-slot-->{% endif %}{% include "songs/_song_body.html" %}{% endfor %}
 </div>
 </body>
 </html>

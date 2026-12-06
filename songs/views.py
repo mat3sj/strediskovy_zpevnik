@@ -1,7 +1,11 @@
 import json
+import logging
+import subprocess
+import sys
+import threading
 from functools import wraps
 
-import weasyprint
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.staticfiles import finders
@@ -20,9 +24,7 @@ from .importer import SongImportError, fetch_song
 from .models import Collection, CollectionSong, Song, title_sort_key
 from .parser import parse_song
 
-# Middle of the 8mm gutter between the two columns, in CSS px (96 dpi): a section
-# whose left edge is left of this sits in column 1, otherwise column 2.
-_COLUMN_SPLIT_PX = (12 + 89 + 4) * 96 / 25.4
+logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 60
 
@@ -31,64 +33,6 @@ PAGE_SIZE = 60
 # listing both would just be two buttons for one result. "#" collects everything
 # that does not start with a letter at all.
 ALPHABET = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ") + ["#"]
-
-
-def _iter_boxes(box):
-    for child in getattr(box, "children", []) or []:
-        yield child
-        yield from _iter_boxes(child)
-
-
-def _measure_song_columns(entries, stylesheet):
-    """How many columns each song actually occupies (1, 2, 3, …) in the real
-    two-column layout. Returns a list parallel to *entries*.
-
-    The book is rendered once (no spacers) and each song's fragments are counted
-    by the distinct (page, column) cells they land in. Because every song starts
-    at the top of a column (``break-before: column``), this count does not depend
-    on where the song happens to fall, so it can drive spacer placement exactly —
-    unlike estimating from raw height, which ignores the gaps that
-    ``break-inside: avoid`` leaves at column ends and drifts out of sync.
-    """
-    html = render_to_string(
-        "songs/songbook_pdf.html", {"entries": entries, "include_toc": False, "pdf": True}
-    )
-    doc = weasyprint.HTML(string=html).render(stylesheets=[stylesheet])
-    cells = {}  # song id -> set of (page index, column index)
-    for page_index, page in enumerate(doc.pages):
-        for box in _iter_boxes(page._page_box):
-            if getattr(box, "element_tag", None) != "section":
-                continue
-            element = getattr(box, "element", None)
-            song_id = element.get("id") if element is not None else None
-            if not song_id or not song_id.startswith("song-"):
-                continue
-            column = 0 if box.position_x < _COLUMN_SPLIT_PX else 1
-            cells.setdefault(song_id, set()).add((page_index, column))
-    return [max(1, len(cells.get("song-%s" % e["number"], {0}))) for e in entries]
-
-
-def _layout_with_spacers(entries, stylesheet):
-    """Insert empty column-filler sections so a song that spans two columns begins
-    at the top of a page (column 1), keeping it whole on one page.
-
-    Songs flow one-per-column (``break-before: column``). A multi-column song that
-    would start in the right-hand column spills onto the next page; dropping an
-    empty spacer into that right-hand column instead bumps the song to the next
-    page's left column, where both its columns sit on the same page. Uses the
-    measured column counts to track exactly which column each song lands in.
-    """
-    if len(entries) <= 1:
-        return entries
-    columns = _measure_song_columns(entries, stylesheet)
-    flow, col = [], 0
-    for entry, needed in zip(entries, columns):
-        if needed >= 2 and col % 2 == 1:  # would start in the right column and split
-            flow.append({"spacer": True})
-            col += 1
-        flow.append(entry)
-        col += needed
-    return flow
 
 
 # --------------------------------------------------------------------- songs --
@@ -374,33 +318,58 @@ def selection_update(request):
 
 # ------------------------------------------------------------------ the PDF --
 
+# How long a request waits for another book to finish before giving up, and how
+# long one book may take. Together they stay under nginx's 300 s read timeout,
+# so a visitor gets an explanation rather than a bare gateway error.
+PDF_QUEUE_SECONDS = 45
+PDF_RENDER_SECONDS = 240
+
+_pdf_slot = threading.Semaphore(1)
+
 
 def _render_pdf(songs, *, include_toc, filename):
-    """Lay the given songs out as the two-column A4 songbook and return it."""
-    # Load the print stylesheet straight from disk so WeasyPrint doesn't have to
-    # fetch it back over HTTP from this (single-threaded) dev server.
-    stylesheet = weasyprint.CSS(filename=finders.find("songs/songbook.css"))
+    """Lay the given songs out as the two-column A4 songbook and return it.
 
-    # Number the songs sequentially in the book, then insert spacers so a song
-    # that spans two columns stays whole on one page.
+    The HTML is rendered here, the layout in a child process (see songs.pdf), so
+    this worker never loads WeasyPrint. One book at a time: on a single small
+    CPU, two renders side by side would each take twice as long, and twice the
+    memory.
+    """
     entries = [{"number": i + 1, "song": s, "parsed": s.parsed()} for i, s in enumerate(songs)]
-    flow = _layout_with_spacers(entries, stylesheet)
     html = render_to_string(
-        "songs/songbook_pdf.html", {"entries": flow, "include_toc": include_toc, "pdf": True}
+        "songs/songbook_pdf.html", {"entries": entries, "include_toc": include_toc, "pdf": True}
     )
-
-    stylesheets = [stylesheet]
+    command = [sys.executable, "-m", "songs.pdf", finders.find("songs/songbook.css")]
     if include_toc:
-        # Show a footer page number on every page so the TOC references are usable.
-        stylesheets.append(
-            weasyprint.CSS(
-                string="@page { @bottom-center { content: counter(page); "
-                "font-size: 8pt; color: #666; } }"
-            )
-        )
-    pdf = weasyprint.HTML(string=html).write_pdf(stylesheets=stylesheets)
+        command.append("--page-numbers")
 
-    response = HttpResponse(pdf, content_type="application/pdf")
+    if not _pdf_slot.acquire(timeout=PDF_QUEUE_SECONDS):
+        return HttpResponse(
+            "Právě se vytváří jiný zpěvník. Zkuste to prosím za chvíli.",
+            status=503,
+            content_type="text/plain; charset=utf-8",
+        )
+    try:
+        result = subprocess.run(
+            command,
+            input=html.encode("utf-8"),
+            capture_output=True,
+            cwd=settings.BASE_DIR,
+            timeout=PDF_RENDER_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        logger.error("PDF of %d songs not done in %d s", len(songs), PDF_RENDER_SECONDS)
+        return HttpResponse(
+            "Zpěvník je příliš velký, nestihl se vytvořit. Zkuste méně písní.",
+            status=503,
+            content_type="text/plain; charset=utf-8",
+        )
+    finally:
+        _pdf_slot.release()
+    if result.returncode:
+        raise RuntimeError(f"PDF render failed:\n{result.stderr.decode(errors='replace')}")
+
+    response = HttpResponse(result.stdout, content_type="application/pdf")
     response["Content-Disposition"] = f'inline; filename="{filename}"'
     return response
 
